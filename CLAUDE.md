@@ -139,7 +139,7 @@ secondaires possibles : tumeur vs normal, sous-types, `surv_class`.
 | Membre | GitHub | Responsabilités |
 |---|---|---|
 | Yumeng CHEN | @jelllyfishoniondish-alt | À COMPLÉTER |
-| À COMPLÉTER | À COMPLÉTER | À COMPLÉTER |
+| Yujing DONG | @dyjdyj123 | À COMPLÉTER |
 
 ## Journal des décisions et pièges
 

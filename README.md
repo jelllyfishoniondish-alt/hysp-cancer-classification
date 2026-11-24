@@ -1,108 +1,72 @@
-# HYSP
+# HYSP → classification de cancer
 
-This is the official PyTorch implementation of the **ICLR 2023** paper [**Hyperbolic Self-paced Learning for Self-supervised Skeleton-based Action Representations**](https://arxiv.org/abs/2303.06242).
+Projet du cours *Apprentissage Profond* (M2, Université Paris-Saclay, 2026-2027).
 
-*Luca Franco <sup>&dagger; 1</sup>, Paolo Mandica <sup>&dagger; 1</sup>, Bharti Munjal <sup>1,2</sup>, Fabio Galasso<sup>1</sup>*  
-*<sup>1</sup> Sapienza University of Rome, <sup>2</sup> Technical University of Munich*  
-<sup>&dagger;</sup> Equal contribution
+1. Reproduction de **HYSP** — *Hyperbolic Self-Paced Learning for Self-Supervised
+   Skeleton-Based Action Representations* (Franco et al., ICLR 2023,
+   [arXiv:2303.06242](https://arxiv.org/abs/2303.06242)).
+2. Adaptation de la méthode à un jeu de données de **classification de cancer**.
 
-[[`arXiv`](https://arxiv.org/abs/2303.06242)][[`BibTeX`](#Citation)][[`OpenReview`](https://openreview.net/forum?id=3Bh6sRPKS3J)]
+Le code de départ est celui des auteurs :
+[paolomandica/HYSP](https://github.com/paolomandica/HYSP) (licence MIT, voir
+`LICENSE`). Son historique git est conservé ; son README d'origine est dans
+`docs/upstream-README.md`.
 
---- 
+## Installation
 
-[![PWC](https://img.shields.io/endpoint.svg?url=https://paperswithcode.com/badge/hyperbolic-self-paced-learning-for-self/unsupervised-skeleton-based-action-2)](https://paperswithcode.com/sota/unsupervised-skeleton-based-action-2?p=hyperbolic-self-paced-learning-for-self)
-[![PWC](https://img.shields.io/endpoint.svg?url=https://paperswithcode.com/badge/hyperbolic-self-paced-learning-for-self/skeleton-based-action-recognition-on-pku-mmd)](https://paperswithcode.com/sota/skeleton-based-action-recognition-on-pku-mmd?p=hyperbolic-self-paced-learning-for-self)
-[![PWC](https://img.shields.io/endpoint.svg?url=https://paperswithcode.com/badge/hyperbolic-self-paced-learning-for-self/unsupervised-skeleton-based-action)](https://paperswithcode.com/sota/unsupervised-skeleton-based-action?p=hyperbolic-self-paced-learning-for-self)
-[![PWC](https://img.shields.io/endpoint.svg?url=https://paperswithcode.com/badge/hyperbolic-self-paced-learning-for-self/unsupervised-skeleton-based-action-1)](https://paperswithcode.com/sota/unsupervised-skeleton-based-action-1?p=hyperbolic-self-paced-learning-for-self)
-[![PWC](https://img.shields.io/endpoint.svg?url=https://paperswithcode.com/badge/hyperbolic-self-paced-learning-for-self/skeleton-based-action-recognition-on-ntu-rgbd-1)](https://paperswithcode.com/sota/skeleton-based-action-recognition-on-ntu-rgbd-1?p=hyperbolic-self-paced-learning-for-self)
-[![PWC](https://img.shields.io/endpoint.svg?url=https://paperswithcode.com/badge/hyperbolic-self-paced-learning-for-self/skeleton-based-action-recognition-on-ntu-rgbd)](https://paperswithcode.com/sota/skeleton-based-action-recognition-on-ntu-rgbd?p=hyperbolic-self-paced-learning-for-self)
-
-
-<p align="center">
-<img src=".github/model.png" width=100% height=100% 
-class="center">
-</p>
-
-
-## Requirements
-
-  ![Python >=3.8](https://img.shields.io/badge/Python->=3.8-yellow.svg)    ![PyTorch >=1.10](https://img.shields.io/badge/PyTorch->=1.10-blue.svg)
-
-
-## Environment Setup
-
-1. Create conda environment and activate it
 ```bash
-conda create -n hysp python=3.9
+conda create -n hysp python=3.9 -y
 conda activate hysp
-```
-
-2. Install requirements using pip inside the conda env
-```bash
 pip install -r requirements.txt
 ```
 
+Une fois l'environnement fonctionnel, figer les versions :
+`pip freeze > requirements.lock.txt`.
 
-## Data Preparation
+## Données
 
-- Download the raw data of [NTU RGB+D](https://github.com/shahroudy/NTURGB-D) and [PKU-MMD](https://www.icst.pku.edu.cn/struct/Projects/PKUMMD.html).
-- For NTU RGB+D dataset, preprocess data with `code/tools/ntu_gendata.py`. For PKU-MMD dataset, preprocess data with `code/tools/pku_part1_gendata.py`.
-- Then downsample the data to 50 frames with `code/feeder/preprocess_ntu.py` and `code/feeder/preprocess_pku.py`.
-- If you don't want to process the original data, download the file folder [action_dataset](https://drive.google.com/drive/folders/1VnD3CLcD7bT5fMGI3tDGPlcWZmBbXS0m?usp=sharing).
+Les données ne sont pas dans le dépôt.
 
+- **NTU-60 / NTU-120 / PKU-MMD** (reproduction) : soit le dossier
+  `action_dataset` déjà prétraité (lien Google Drive dans
+  `docs/upstream-README.md`), soit le prétraitement avec `tools/ntu_gendata.py`,
+  `tools/pku_part1_gendata.py`, puis `src/feeder/preprocess_ntu.py` /
+  `preprocess_pku.py`. Placer le résultat dans `data/action_dataset/`.
+- **Jeu de données cancer** : à compléter (source, licence, prétraitement).
+  Emplacement attendu : `data/cancer/`.
 
-## Self-supervised Pre-Training
-
-Example of self-supervised pre-training on NTU-60 xview. You can change the hyperparameters by modifying the `.yaml` files in the `config/DATASET/pretext` folder.
+## Lancer
 
 ```bash
+# pré-entraînement auto-supervisé
 python main_pretrain.py --config config/ntu60/pretext/pretext_xview.yaml
-```
-
-If you are using 2 or more gpus use the following launch script (substitute NUM_GPUS with the number of gpus):
-```bash
-torchrun --standalone --nproc_per_node=NUM_GPUS main_pretrain.py --config config/ntu60/pretext_xview.yaml
-```
-
-## Evaluation
-
-Example of evaluation of a model pre-trained on NTU-60 xview. You can change hyperparameters through `.yaml` files in `config/DATASET/eval` folder. For example, you can set the `protocol` to `linear`, `semi` or `supervised` depending on the type of evaluation you want to perform.
-
-```bash
+# évaluation : protocol = linear | semi | supervised dans le YAML
 python main_eval.py --config config/ntu60/eval/eval_xview.yaml
 ```
 
-## 3-stream Ensemble
+Avant un premier essai, adapter dans le YAML : `device`, `num_workers`,
+`batch_size`, `num_epoch`, et la section `wandb` (désactiver ou mettre son
+propre compte).
 
-Once a model has been pre-trained and evaluated on all 3 single streams (joint, motion, bone), you can compute the 3-stream ensemble performance by running the following script. Remember to substitute the correct paths inside the script.
+## Organisation
 
-```bash
-python code/ensemble/ensemble_ntu.py
-```
+| Dossier | Contenu |
+|---|---|
+| `src/`, `tools/` | code HYSP + nos modifications |
+| `config/` | une config YAML par expérience (`config/cancer/` pour les nôtres) |
+| `experiments/repro/` | journal de la reproduction |
+| `experiments/new/` | journal de l'adaptation au jeu de données cancer |
+| `results/` | tableaux de résultats et petites figures |
+| `docs/` | notes sur l'article, usage de l'IA |
 
-## Training Precision
+## Résultats
 
-For **linear evaluation** you can set `precision: 16` in the config file, while for **pre-training, semi and supervised evaluation** you should set `precision: 32` for higher stability.
+| Expérience | Article | Nous |
+|---|---|---|
+| NTU-60 xview, linéaire, joint | 82.6 | – |
+| NTU-60 xsub, linéaire, joint | 78.2 | – |
+| Cancer | – | – |
 
-## Acknowledgement
+## Usage de l'IA
 
-This project is based on the following open-source projects: [AimCLR](https://github.com/levigty/aimclr), [ST-GCN](https://github.com/yysijie/st-gcn/blob/master/OLD_README.md). We sincerely thank the authors for making the source code publicly available.
-
-## Licence
-
-This project is licensed under the terms of the MIT license.
-
-## <a name="Citation"></a>Citation
-
-If you find this repository useful, please consider giving a star :star: and citation:
-
-```latex
-@inproceedings{
-  franco2023hyperbolic,
-  title={Hyperbolic Self-paced Learning for Self-supervised Skeleton-based Action Representations},
-  author={Luca Franco and Paolo Mandica and Bharti Munjal and Fabio Galasso},
-  booktitle={The Eleventh International Conference on Learning Representations},
-  year={2023},
-  url={https://openreview.net/forum?id=3Bh6sRPKS3J}
-}
-```
+Déclaré dans `docs/ai-usage.md`, conformément aux consignes du cours.

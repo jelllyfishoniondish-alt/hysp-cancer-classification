@@ -197,3 +197,14 @@ cython_debug/
 # Support for Project snippet scope
 
 # End of https://www.toptal.com/developers/gitignore/api/visualstudiocode,python
+
+# --- Ajouts du binôme ---
+*.ckpt
+*.h5
+*.pkl
+*.npz
+*.parquet
+results/**/*.log
+.env
+.ipynb_checkpoints/
+.DS_Store

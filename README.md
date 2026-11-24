@@ -32,8 +32,10 @@ Les données ne sont pas dans le dépôt.
   `docs/upstream-README.md`), soit le prétraitement avec `tools/ntu_gendata.py`,
   `tools/pku_part1_gendata.py`, puis `src/feeder/preprocess_ntu.py` /
   `preprocess_pku.py`. Placer le résultat dans `data/action_dataset/`.
-- **Jeu de données cancer** : à compléter (source, licence, prétraitement).
-  Emplacement attendu : `data/cancer/`.
+- **Jeu de données cancer** : TCGA pan-cancer, expression mRNA codante
+  (`mRNA_coding.omics.parquet`) et métadonnées (`label.parquet` : type de
+  cancer, sous-type, survie). Placer les deux fichiers dans `data/cancer/`.
+  Détails dans `CLAUDE.md`.
 
 ## Lancer
 

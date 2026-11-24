@@ -98,10 +98,41 @@ python main_eval.py --config config/ntu60/eval/eval_xview.yaml
 
 ## Jeu de données cancer
 
-- Nom / lien : **À COMPLÉTER**
-- Type de données (images, histopathologie, omique, tabulaire…) : **À COMPLÉTER**
-- Classes, taille, découpage train/val/test : **À COMPLÉTER**
-- Emplacement local attendu : `data/cancer/` (ignoré par git)
+TCGA pan-cancer, expression mRNA (gènes codants). Deux fichiers dans
+`data/cancer/` (ignorés par git, ne jamais les committer) :
+
+- `mRNA_coding.omics.parquet` (~820 Mo) : matrice d'expression
+  échantillons × gènes. Dimensions et normalisation : **À VÉRIFIER**
+  (log ? TPM ? valeurs manquantes ?).
+- `label.parquet` : 10 374 lignes × 9 colonnes, une par échantillon.
+  - `sampleID` (ex. `TCGA-BL-A0C8-01A`, unique) : clé de jointure avec la matrice
+    (à vérifier : index ou colonne côté mRNA).
+  - `patient` : 8 955 patients. **Plusieurs échantillons par patient**
+    (tumeur + tissu normal) → découper train/val/test **par patient**, sinon fuite.
+  - `cancer_type` : 18 types TCGA + `Normal` (1 354). Classes de 266 (SARC)
+    à 1 106 (BRCA) → déséquilibré, suivre F1 macro en plus de l'accuracy.
+  - `sample_type` : Tumour 9 020 / Normal 1 354.
+  - `subtype` : 72 sous-types, vide pour 3 797 échantillons.
+  - `surv_class` : LTS 4 434 / STS 2 903 / manquant 3 037 ; `survival` (jours),
+    `vital_status`.
+  - `cases` : identifiants des aliquotes par omique (mRNA, miRNA, CNV, DNAm,
+    Protein) ; pas utile pour l'apprentissage.
+
+Tâche principale proposée : classification `cancer_type` (19 classes). Tâches
+secondaires possibles : tumeur vs normal, sous-types, `surv_class`.
+
+### Ce qu'il faut changer dans HYSP pour ces données
+
+- Encodeur : remplacer ST-GCN par un MLP (données tabulaires, pas de graphe ni
+  de dimension temporelle).
+- Prétraitement : log1p si nécessaire, sélection des gènes les plus variables
+  (ex. 2 000 à 5 000), standardisation calculée sur le train uniquement.
+- Augmentations pour les deux vues : bruit gaussien, masquage aléatoire de
+  gènes, éventuellement mélange de valeurs entre échantillons (type SCARF).
+- À garder : BYOL, projection dans la boule de Poincaré, perte de Poincaré,
+  curriculum cosinus → hyperbolique.
+- Baselines : même modèle sans hyperbolique (cosinus seul), régression
+  logistique sur les gènes, MLP supervisé.
 
 ## Répartition
 

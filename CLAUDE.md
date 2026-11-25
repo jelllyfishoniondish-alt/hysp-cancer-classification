@@ -7,6 +7,8 @@ l'utilisent : gardez-le à jour (décisions, pièges, état d'avancement).
 
 - Cours : *Apprentissage Profond*, M2 Université Paris-Saclay (Évry), 2026-2027.
   Enseignants : D. Fourer, M. Hamidi.
+- Groupe 10, binôme CHEN Yumeng / DONG Yujing. Encadrant : M. Hamidi.
+- Planning détaillé semaine par semaine : `docs/plan.md` (en chinois).
 - Travail en binôme, trois livrables : **code**, **rapport écrit**, **soutenance**.
 - Étapes demandées :
   1. Lire l'article, faire tourner le code fourni, **reproduire les résultats**.
@@ -16,6 +18,13 @@ l'utilisent : gardez-le à jour (décisions, pièges, état d'avancement).
   4. Soutenance avec démonstration.
 - L'usage d'un LLM est autorisé mais **doit être déclaré** (rapport + soutenance)
   avec ses apports concrets → tenir `docs/ai-usage.md` à jour.
+
+### Barème (/20)
+
+Rapport 5 (structure 1, contenu 3, clarté 1) · Soutenance 5 (slides 2, clarté 1,
+questions 2) · Code 10 (adaptation 3, **difficulté 5**, démo 2).
+Sujet jugé difficile : on peut rendre des résultats partiels, mais il faut bien
+documenter problèmes et solutions → noter les pièges au fil de l'eau ci-dessous.
 
 ### Échéances
 
@@ -83,6 +92,10 @@ python main_eval.py --config config/ntu60/eval/eval_xview.yaml
 
 ## Points d'attention connus
 
+- Si on raccourcit le pré-entraînement, `num_epoch` doit dépasser la fenêtre du
+  curriculum (`initial_hyper_epoch: 50` → `final_hyper_epoch: 100`) : viser
+  150–200 époques, ou réduire les deux paramètres proportionnellement.
+- Démo de soutenance : pas d'entraînement en direct, charger un checkpoint.
 - Coût de calcul : les auteurs entraînent ~8 h sur 4 A100, batch 512, 600 époques.
   Prévoir une version réduite (moins d'époques, sous-ensemble, batch plus petit)
   et demander des ressources aux enseignants si besoin.
@@ -98,8 +111,9 @@ python main_eval.py --config config/ntu60/eval/eval_xview.yaml
 
 ## Jeu de données cancer
 
-TCGA pan-cancer, expression mRNA (gènes codants). Deux fichiers dans
-`data/cancer/` (ignorés par git, ne jamais les committer) :
+TCGA pan-cancer, expression mRNA (gènes codants). Source : dossier Drive des
+enseignants https://drive.google.com/drive/folders/1FzvH_hLan5-ISk38I_XBVojcvRQ1h_WR
+Deux fichiers dans `data/cancer/` (ignorés par git, ne jamais les committer) :
 
 - `mRNA_coding.omics.parquet` (~820 Mo) : matrice d'expression
   échantillons × gènes. Dimensions et normalisation : **À VÉRIFIER**
@@ -118,8 +132,22 @@ TCGA pan-cancer, expression mRNA (gènes codants). Deux fichiers dans
   - `cases` : identifiants des aliquotes par omique (mRNA, miRNA, CNV, DNAm,
     Protein) ; pas utile pour l'apprentissage.
 
-Tâche principale proposée : classification `cancer_type` (19 classes). Tâches
-secondaires possibles : tumeur vs normal, sous-types, `surv_class`.
+Objectif fixé par les enseignants : **classification du type de cancer** et
+**classification des sous-types**, avec trois ensembles : (1) pré-entraînement
+SSL sans étiquettes, (2) fine-tuning, (3) test.
+
+- Type de cancer : 19 classes (18 cancers + `Normal`).
+- Sous-types : **tumeurs uniquement**. 896 échantillons `Normal` portent quand
+  même un sous-type (étiquette du patient recopiée) → les exclure. OV, CESC et
+  SARC n'ont aucun sous-type. COAD et STAD partagent le préfixe `GI.*`, LGG est
+  noté `GBM_LGG.*`. Couverture partielle pour LUAD (230/583), LUSC (178/505),
+  BLCA (129/413). Choix à faire (et à demander aux enseignants) : un classifieur
+  global de sous-types ou un par cancer (ex. BRCA : 5 sous-types, 1 103 échantillons).
+- Jointure expression ↔ étiquettes par `sampleID`, pas par `patient`
+  (1 407 patients ont plusieurs échantillons).
+- Découpage : stratifié par `cancer_type`, groupé par `patient`, graine fixe,
+  indices sauvegardés dans un fichier commun à toutes les expériences.
+- Autres tâches possibles si le temps le permet : tumeur vs normal, `surv_class`.
 
 ### Ce qu'il faut changer dans HYSP pour ces données
 

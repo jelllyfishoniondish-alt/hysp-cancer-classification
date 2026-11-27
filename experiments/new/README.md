@@ -7,9 +7,9 @@ Tâche principale : `cancer_type`, 19 classes (18 cancers + Normal).
 
 ## À faire
 
-- [ ] Vérifier la matrice mRNA : dimensions, clé de jointure, normalisation, NaN
-- [ ] Découpage train/val/test par `patient` (stratifié sur `cancer_type`), sauvegardé dans un fichier
-- [ ] Sélection des gènes + standardisation (statistiques du train uniquement)
+- [x] Vérifier la matrice mRNA : dimensions, clé de jointure, normalisation, NaN
+- [x] Découpage train/val/test par `patient` (stratifié sur `cancer_type`), sauvegardé dans un fichier
+- [x] Sélection des gènes + standardisation (statistiques du train uniquement)
 - [ ] Feeder tabulaire dans `src/feeder/` qui renvoie deux vues augmentées
 - [ ] Encodeur MLP dans `src/net/`, branché à la place de ST-GCN
 - [ ] Baselines : régression logistique, MLP supervisé, HYSP sans hyperbolique
@@ -20,4 +20,4 @@ Tâche principale : `cancer_type`, 19 classes (18 cancers + Normal).
 
 | Date | Qui | Commit | Config | Résultat | Remarques |
 |---|---|---|---|---|---|
-| | | | | | |
+| 2026-11-27 | Yujing | branche `tcga-preprocessing` | `tools/prepare_tcga.py` (défauts) + `tools/tcga_baseline.py` (C=1) | Régression logistique, `cancer_type` 19 classes : test acc 0,981, F1 macro 0,981 (val 0,970 / 0,969) | 5 000 gènes, toutes les étiquettes du train ; sert de contrôle du prétraitement et de baseline |

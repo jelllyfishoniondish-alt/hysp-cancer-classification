@@ -116,8 +116,13 @@ enseignants https://drive.google.com/drive/folders/1FzvH_hLan5-ISk38I_XBVojcvRQ1
 Deux fichiers dans `data/cancer/` (ignorés par git, ne jamais les committer) :
 
 - `mRNA_coding.omics.parquet` (~820 Mo) : matrice d'expression
-  échantillons × gènes. Dimensions et normalisation : **À VÉRIFIER**
-  (log ? TPM ? valeurs manquantes ?).
+  **9 349 échantillons × 19 887 gènes** (colonnes `ENSG…`, float32) + une colonne
+  `caseID` = code d'aliquote (ex. `TCGA-HQ-A5ND-01A-11R-A26T-07`).
+  Valeurs **non log-transformées** (0 à ~294 000, médiane ~0,04, ~48 % de zéros),
+  aucune valeur manquante.
+  ⚠️ Seuls 9 349 des 10 374 échantillons de `label.parquet` ont une expression :
+  après jointure, `Normal` = 669 (et non 1 354), 8 635 patients dont 706 avec
+  plusieurs échantillons (649 paires tumeur + normal).
 - `label.parquet` : 10 374 lignes × 9 colonnes, une par échantillon.
   - `sampleID` (ex. `TCGA-BL-A0C8-01A`, unique) : clé de jointure avec la matrice
     (à vérifier : index ou colonne côté mRNA).
@@ -144,10 +149,28 @@ SSL sans étiquettes, (2) fine-tuning, (3) test.
   BLCA (129/413). Choix à faire (et à demander aux enseignants) : un classifieur
   global de sous-types ou un par cancer (ex. BRCA : 5 sous-types, 1 103 échantillons).
 - Jointure expression ↔ étiquettes par `sampleID`, pas par `patient`
-  (1 407 patients ont plusieurs échantillons).
+  (1 407 patients ont plusieurs échantillons). Vérifié : `sampleID` = les 16
+  premiers caractères de `caseID`, et `caseID` = l'entrée `mRNA_coding|…` de
+  `cases` ; les 9 349 échantillons sont appariés.
 - Découpage : stratifié par `cancer_type`, groupé par `patient`, graine fixe,
   indices sauvegardés dans un fichier commun à toutes les expériences.
 - Autres tâches possibles si le temps le permet : tumeur vs normal, `surv_class`.
+
+### Données prétraitées
+
+`python tools/prepare_tcga.py` (depuis la racine du dépôt) lit `data/cancer/*.parquet`
+et écrit dans `data/cancer/processed/` (ignoré par git) :
+log2(x+1) → découpage par patient stratifié sur `cancer_type` (graine 42,
+train 6 671 / val 1 350 / test 1 328, ~71/14/14 %) → suppression des gènes quasi
+nuls (< 1 dans > 90 % du train) → 5 000 gènes les plus variables (train) →
+z-score (moyenne / écart-type du train).
+Fichiers : `{train,val,test}_data.npy` (N × 5000, float32),
+`{train,val,test}_label.pkl` (`(noms, étiquettes)`, même format que le feeder
+original), `metadata.csv` (colonne `split` = fichier commun des indices),
+`genes.txt`, `classes.txt`, `preprocess_stats.npz`.
+Baseline : `python tools/tcga_baseline.py` (régression logistique).
+⚠️ Correspondance avec les trois ensembles demandés (pré-entraînement /
+fine-tuning / test) et leurs proportions : en attente de la réponse des enseignants.
 
 ### Ce qu'il faut changer dans HYSP pour ces données
 
@@ -170,5 +193,14 @@ SSL sans étiquettes, (2) fine-tuning, (3) test.
 | Yujing DONG | @dyjdyj123 | À COMPLÉTER |
 
 ## Journal des décisions et pièges
+
+- 2026-11-27 — La classification `cancer_type` est très facile : une simple
+  régression logistique sur 5 000 gènes atteint 98,1 % d'accuracy en test
+  (F1 macro 0,981). Pour montrer l'intérêt de HYSP, privilégier les régimes à
+  peu d'étiquettes (1 %, 10 %), les sous-types et l'analyse de l'incertitude.
+  Confusions principales : LUAD↔LUSC, KIRC↔KIRP, PRAD/THCA↔Normal.
+- 2026-11-27 — Découpage par patient obligatoire : 649 patients ont une paire
+  tumeur + tissu normal ; sans regroupement, le modèle pourrait « reconnaître le
+  patient ».
 
 <!-- Ajouter ici, du plus récent au plus ancien : date — décision ou piège — pourquoi -->

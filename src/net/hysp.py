@@ -3,6 +3,7 @@ import torch.nn as nn
 import copy
 
 from src.net.gcn.st_gcn import Model as STGCN
+from src.net.mlp_encoder import MLPEncoder
 from src.net.utils.losses import PositiveOnlyLoss
 from src.net.utils.hyperbolic import HyperMapper
 from src.net.utils.tools import EMA, MLP
@@ -14,7 +15,7 @@ class HYSP(nn.Module):
             projection_hidden_size=[1024, 1024], predictor_hidden_size=[1024, 1024],
             num_classes=60, moving_average_decay=0.999,
             dropout=0.5, graph_args={'layout': 'ntu-rgb+d', 'strategy': 'spatial'},
-            edge_importance_weighting=True, hyper=True, hyper_c=1., **kwargs):
+            edge_importance_weighting=True, hyper=True, hyper_c=1., mlp_hidden_dims=(2048,), **kwargs):
         super().__init__()
 
         self.pretrain = pretrain
@@ -26,6 +27,10 @@ class HYSP(nn.Module):
             self.online_encoder = STGCN(in_channels=in_channels, hidden_channels=hidden_channels,
                                         out_channels=out_channels, dropout=dropout, graph_args=graph_args,
                                         edge_importance_weighting=edge_importance_weighting)
+        elif encoder == 'mlp':
+            # tabular data (TCGA gene expression): in_channels = number of genes
+            self.online_encoder = MLPEncoder(in_channels=in_channels, out_channels=out_channels,
+                                             hidden_dims=mlp_hidden_dims, dropout=dropout)
         else:
             raise NotImplementedError(f'encoder {encoder} not implemented')
 

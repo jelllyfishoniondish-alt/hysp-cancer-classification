@@ -1,5 +1,4 @@
 import multiprocessing as mp
-import wandb
 from pathlib import Path
 
 import pytorch_lightning as pl
@@ -8,6 +7,7 @@ from pytorch_lightning.loggers import WandbLogger
 from torch.utils.data import DataLoader
 
 from src.feeder.ntu_feeder import Feeder_single
+from src.feeder.tcga_feeder import TCGAFeeder_single
 from tools import load_config
 from src.eval_learners import EvalLearner
 
@@ -36,15 +36,22 @@ if __name__ == '__main__':
     num_devices = len(cfg.device) if isinstance(cfg.device, list) else int(cfg.device)
 
     # initialize data feeder
-    train_feeder = Feeder_single(cfg.train_feeder_args.data_path,
-                                 cfg.train_feeder_args.label_path,
-                                 cfg.train_feeder_args.shear_amplitude,
-                                 cfg.train_feeder_args.temperal_padding_ratio,
-                                 partial_sample=partial_sample)
-    test_feeder = Feeder_single(cfg.test_feeder_args.data_path,
-                                cfg.test_feeder_args.label_path,
-                                cfg.test_feeder_args.shear_amplitude,
-                                cfg.test_feeder_args.temperal_padding_ratio)
+    if getattr(cfg, 'dataset', 'skeleton') == 'tcga':
+        train_args = vars(cfg.train_feeder_args)
+        if partial_sample and train_args.get('label_fraction') is None:
+            train_args['label_fraction'] = 0.1      # same 10% as the original semi protocol
+        train_feeder = TCGAFeeder_single(**train_args)
+        test_feeder = TCGAFeeder_single(**vars(cfg.test_feeder_args))
+    else:
+        train_feeder = Feeder_single(cfg.train_feeder_args.data_path,
+                                     cfg.train_feeder_args.label_path,
+                                     cfg.train_feeder_args.shear_amplitude,
+                                     cfg.train_feeder_args.temperal_padding_ratio,
+                                     partial_sample=partial_sample)
+        test_feeder = Feeder_single(cfg.test_feeder_args.data_path,
+                                    cfg.test_feeder_args.label_path,
+                                    cfg.test_feeder_args.shear_amplitude,
+                                    cfg.test_feeder_args.temperal_padding_ratio)
 
     # create dataloaders
 
@@ -54,7 +61,7 @@ if __name__ == '__main__':
         shuffle=True,
         pin_memory=True,    # set True when memory is abundant
         num_workers=num_workers,
-        persistent_workers=True,
+        persistent_workers=num_workers > 0,
         drop_last=True)
 
     test_loader = DataLoader(
@@ -63,12 +70,13 @@ if __name__ == '__main__':
         shuffle=False,
         pin_memory=True,    # set True when memory is abundant
         num_workers=num_workers,
-        persistent_workers=True,
+        persistent_workers=num_workers > 0,
         drop_last=False)
 
     # init wandb logger
     wandb_logger = None
     if cfg.wandb.enable:
+        import wandb
         if not hasattr(cfg.wandb, 'id'):
             cfg.wandb.id = wandb.util.generate_id()
         wandb_logger = WandbLogger(project=cfg.wandb.project, group=cfg.wandb.group,
@@ -85,14 +93,15 @@ if __name__ == '__main__':
                                           verbose=True, monitor='top1_acc', mode='max',
                                           filename='{epoch}-{top1_acc:.2f}')
 
-    # init trainer
+    # init trainer (accelerator: gpu | cpu ; DDP only with several devices)
+    multi_device = num_devices > 1
     trainer = pl.Trainer(
-        accelerator='gpu',
+        accelerator=getattr(cfg, 'accelerator', 'gpu'),
         devices=cfg.device,
         max_epochs=cfg.num_epoch,
         accumulate_grad_batches=num_devices,
-        sync_batchnorm=True,
-        strategy="ddp_find_unused_parameters_false",
+        sync_batchnorm=multi_device,
+        strategy="ddp_find_unused_parameters_false" if multi_device else None,
         num_nodes=1,
         logger=wandb_logger,
         callbacks=[checkpoint_callback],

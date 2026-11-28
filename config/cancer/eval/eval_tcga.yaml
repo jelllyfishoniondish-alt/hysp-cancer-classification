@@ -1,0 +1,63 @@
+# Evaluation of a TCGA-pretrained HYSP encoder on cancer_type (19 classes).
+# protocol: linear (frozen encoder) | semi (label_fraction of the labels, default 10%) | supervised
+# Starting values, not tuned yet.
+dataset: tcga
+work_dir: checkpoints/hysp/tcga/pretrain
+weights: checkpoints/hysp/tcga/pretrain/epoch-200.ckpt
+ignore_weights: [online_projector, online_predictor, target_encoder, target_projector, queue]
+
+# training
+accelerator: gpu    # gpu | cpu
+device: 1
+batch_size: 256
+num_workers: 4
+test_batch_size: 512
+num_epoch: 100
+stream: none
+protocol: linear    # linear | semi | supervised
+hyper: false
+precision: 32
+
+# optim
+nesterov: False
+weight_decay: 0.0
+base_lr: 0.1        # classifier
+encoder_lr: 0.01    # encoder (only trained with semi / supervised)
+optimizer: SGD
+step: [60, 80]
+
+# model
+model: hysp
+model_args:
+  encoder: mlp
+  pretrain: False
+  in_channels: 5000
+  mlp_hidden_dims: [2048]
+  out_channels: 1024
+  num_classes: 19
+  dropout: 0.1
+  hyper_c: 1.
+
+# log
+save_interval: -1
+eval_interval: 5
+
+# wandb
+wandb:
+  enable: False
+  name: HYSP - tcga eval
+  group: tcga
+  project: hysp-tcga
+
+# feeders
+# The best epoch is selected on this "test" loader, so use the validation split while
+# developing and switch to test_data.npy / test_label.pkl only for the final numbers.
+train_feeder_args:
+  data_path: data/cancer/processed/train_data.npy
+  label_path: data/cancer/processed/train_label.pkl
+  augment: false
+  label_fraction: null   # null = all labels (10% with protocol semi) ; e.g. 0.01 or 0.1
+test_feeder_args:
+  data_path: data/cancer/processed/val_data.npy
+  label_path: data/cancer/processed/val_label.pkl
+  augment: false

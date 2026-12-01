@@ -3,7 +3,6 @@ import pytorch_lightning as pl
 import torch
 from src.feeder.tools import process_stream
 from geoopt.optim import RiemannianAdam, RiemannianSGD
-from flash.core.optimizers import LARS
 
 from src.net.hysp import HYSP
 from src.net.simsiam import SimSiam
@@ -34,6 +33,8 @@ class BaseLearner(pl.LightningModule):
             optimizer = RiemannianAdam(self.parameters(), lr=self.lr,
                                        weight_decay=float(self.cfg.weight_decay), stabilize=10)
         elif self.cfg.optimizer == 'LARS':
+            # imported here so that lightning-flash is only needed when LARS is used
+            from flash.core.optimizers import LARS
             optimizer = LARS(self.parameters(), lr=self.lr, momentum=0.9,
                              weight_decay=float(self.cfg.weight_decay))
         else:
@@ -47,18 +48,18 @@ class BaseLearner(pl.LightningModule):
             schedulers = []
             if not self.cfg.curriculum:
                 schedulers.append(torch.optim.lr_scheduler.LinearLR(
-                    optimizer, start_factor=0.1, total_iters=self.cfg.warmup_step, verbose=True))
+                    optimizer, start_factor=0.1, total_iters=self.cfg.warmup_step))
                 schedulers.append(torch.optim.lr_scheduler.CosineAnnealingLR(
-                    optimizer, T_max=self.cfg.num_epoch-self.cfg.warmup_step, verbose=True, eta_min=self.lr_min))
+                    optimizer, T_max=self.cfg.num_epoch-self.cfg.warmup_step, eta_min=self.lr_min))
                 scheduler = torch.optim.lr_scheduler.SequentialLR(
-                    optimizer, schedulers=schedulers, milestones=[self.cfg.warmup_step], verbose=True)
+                    optimizer, schedulers=schedulers, milestones=[self.cfg.warmup_step])
             else:
                 schedulers.append(torch.optim.lr_scheduler.ConstantLR(
                     optimizer, factor=1, total_iters=self.cfg.final_hyper_epoch))
                 schedulers.append(torch.optim.lr_scheduler.CosineAnnealingLR(
-                    optimizer, T_max=self.cfg.num_epoch-self.cfg.final_hyper_epoch, eta_min=self.lr*0.1, verbose=True))
+                    optimizer, T_max=self.cfg.num_epoch-self.cfg.final_hyper_epoch, eta_min=self.lr*0.1))
                 scheduler = torch.optim.lr_scheduler.SequentialLR(
-                    optimizer, schedulers=schedulers, milestones=[self.cfg.final_hyper_epoch], verbose=True)
+                    optimizer, schedulers=schedulers, milestones=[self.cfg.final_hyper_epoch])
 
         else:
             raise ValueError("Invalid scheduler {}".format(self.cfg.scheduler))

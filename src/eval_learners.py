@@ -98,7 +98,7 @@ class EvalLearner(pl.LightningModule):
                                     lr=self.cfg.base_lr, momentum=0.9,
                                     nesterov=self.cfg.nesterov, weight_decay=float(self.cfg.weight_decay))
         lr_scheduler = torch.optim.lr_scheduler.MultiStepLR(
-            optimizer, milestones=self.cfg.step, gamma=0.1, verbose=False)
+            optimizer, milestones=self.cfg.step, gamma=0.1)
         return [optimizer], [lr_scheduler]
 
 
@@ -198,5 +198,5 @@ class HyperEvalLearner(pl.LightningModule):
             raise ValueError("Choose a valid optimizer")
 
         lr_scheduler = torch.optim.lr_scheduler.MultiStepLR(
-            optimizer, milestones=self.cfg.step, gamma=0.1, verbose=False)
+            optimizer, milestones=self.cfg.step, gamma=0.1)
         return [optimizer], [lr_scheduler]

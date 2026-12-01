@@ -10,8 +10,9 @@ Tâche principale : `cancer_type`, 19 classes (18 cancers + Normal).
 - [x] Vérifier la matrice mRNA : dimensions, clé de jointure, normalisation, NaN
 - [x] Découpage train/val/test par `patient` (stratifié sur `cancer_type`), sauvegardé dans un fichier
 - [x] Sélection des gènes + standardisation (statistiques du train uniquement)
-- [ ] Feeder tabulaire dans `src/feeder/` qui renvoie deux vues augmentées
-- [ ] Encodeur MLP dans `src/net/`, branché à la place de ST-GCN
+- [x] Feeder tabulaire dans `src/feeder/` qui renvoie deux vues augmentées
+- [x] Encodeur MLP dans `src/net/`, branché à la place de ST-GCN
+- [ ] Corriger la saturation de la boule de Poincaré (gradient hyperbolique nul, voir `CLAUDE.md`)
 - [ ] Baselines : régression logistique, MLP supervisé, HYSP sans hyperbolique
 - [ ] Protocoles : linéaire, semi-supervisé (10 % des étiquettes), fine-tuning
 - [ ] Métriques : accuracy + F1 macro ; analyse de l'incertitude (rayon) par classe

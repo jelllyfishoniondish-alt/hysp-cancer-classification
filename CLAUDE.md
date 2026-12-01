@@ -172,6 +172,26 @@ Baseline : `python tools/tcga_baseline.py` (régression logistique).
 ⚠️ Correspondance avec les trois ensembles demandés (pré-entraînement /
 fine-tuning / test) et leurs proportions : en attente de la réponse des enseignants.
 
+### HYSP sur TCGA
+
+- Feeder : `src/feeder/tcga_feeder.py` (`TCGAFeeder_double` pour le
+  pré-entraînement, `TCGAFeeder_single` pour l'évaluation ; augmentations SCARF,
+  masquage, bruit gaussien ; `label_fraction` pour le protocole semi).
+- Encodeur : `src/net/mlp_encoder.py`, choisi par `model_args.encoder: mlp`.
+- Configs : `config/cancer/pretext/pretext_tcga.yaml`, `config/cancer/eval/eval_tcga.yaml`
+  (`dataset: tcga`, `stream: none`, `accelerator: gpu | cpu`). Valeurs de départ, non réglées.
+
+```bash
+python main_pretrain.py --config config/cancer/pretext/pretext_tcga.yaml
+python main_eval.py --config config/cancer/eval/eval_tcga.yaml
+```
+
+Sur Mac : `accelerator: cpu` (MPS ne gère pas le float64 des opérations
+hyperboliques) ; environnement local : `python3 -m venv --system-site-packages .venv`
+puis `pip install "pytorch-lightning==1.9.5" torchmetrics geoopt pyyaml`
+(testé : torch 2.10.0, Lightning 1.9.5, torchmetrics 1.9.0, geoopt 0.5.1, Python 3.13).
+Un epoch de pré-entraînement ≈ 8 s sur CPU (M4).
+
 ### Ce qu'il faut changer dans HYSP pour ces données
 
 - Encodeur : remplacer ST-GCN par un MLP (données tabulaires, pas de graphe ni
@@ -193,6 +213,25 @@ fine-tuning / test) et leurs proportions : en attente de la réponse des enseign
 | Yujing DONG | @dyjdyj123 | À COMPLÉTER |
 
 ## Journal des décisions et pièges
+
+- 2026-11-28 — ⚠️ **Saturation hyperbolique (à résoudre)** : avec l'encodeur MLP,
+  les sorties du prédicteur ont une norme ~13 à l'initialisation et ~60 après la
+  phase cosinus. `expmap0` les envoie toutes sur le bord de la boule
+  (1 − ‖x‖ = 1e-5, la limite de `project`) : la distance de Poincaré vaut alors
+  16,81 pour tous les échantillons et **son gradient est exactement nul**. La
+  phase hyperbolique n'apprend donc rien en l'état. À vérifier pendant la
+  reproduction NTU (le même problème existe-t-il avec ST-GCN ?), puis choisir
+  une correction : écrêtage de la norme avant `expmap0` (clipped hyperbolic
+  features), facteur d'échelle fixe ou appris, etc. Script de diagnostic : mesurer
+  ‖q‖, 1 − ‖expmap0(q)‖ et la norme du gradient de l'encodeur.
+- 2026-11-28 — PyTorch ≥ 2.6 : `torch.load` refuse par défaut les checkpoints
+  Lightning (ils contiennent un `argparse.Namespace`) → `load_weights` passe
+  `weights_only=False` et `main_pretrain.py` autorise `Namespace` pour `resume_from`.
+- 2026-11-28 — PyTorch récent : l'argument `verbose` des schedulers de LR n'existe
+  plus → supprimé dans `train_learners.py` / `eval_learners.py`.
+- 2026-11-28 — Lightning 1.9.5 (`validation_epoch_end`, `strategy=None`) fonctionne
+  avec PyTorch 2.10 / Python 3.13 sur Mac (CPU). `lightning-flash` et `wandb` ne
+  sont plus importés que si on les utilise (LARS, `wandb.enable`).
 
 - 2026-11-27 — La classification `cancer_type` est très facile : une simple
   régression logistique sur 5 000 gènes atteint 98,1 % d'accuracy en test

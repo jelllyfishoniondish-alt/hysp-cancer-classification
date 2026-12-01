@@ -7,6 +7,7 @@ from pytorch_lightning.loggers import WandbLogger
 from torch.utils.data import DataLoader
 
 from src.feeder.ntu_feeder import Feeder_double
+from src.feeder.tcga_feeder import TCGAFeeder_double
 from tools import load_config, PeriodicCheckpoint
 from src.train_learners import TrainLearner, HyperTrainLearner
 
@@ -14,6 +15,11 @@ pl.seed_everything(123)
 # torch.use_deterministic_algorithms(True)
 torch.backends.cuda.matmul.allow_tf32 = True
 torch.backends.cudnn.allow_tf32 = True
+# PyTorch >= 2.6 loads checkpoints with weights_only=True: allow the argparse.Namespace config
+# stored in our checkpoints so that `resume_from` keeps working
+if hasattr(torch.serialization, 'add_safe_globals'):
+    import argparse
+    torch.serialization.add_safe_globals([argparse.Namespace])
 
 if __name__ == '__main__':
 
@@ -36,14 +42,18 @@ if __name__ == '__main__':
 
     # initialize data feeder
 
-    train_feeder = Feeder_double(cfg.train_feeder_args.data_path,
-                                 cfg.train_feeder_args.label_path,
-                                 cfg.train_feeder_args.shear_amplitude,
-                                 cfg.train_feeder_args.temperal_padding_ratio)
-    val_feeder = Feeder_double(cfg.val_feeder_args.data_path,
-                               cfg.val_feeder_args.label_path,
-                               cfg.val_feeder_args.shear_amplitude,
-                               cfg.val_feeder_args.temperal_padding_ratio)
+    if getattr(cfg, 'dataset', 'skeleton') == 'tcga':
+        train_feeder = TCGAFeeder_double(**vars(cfg.train_feeder_args))
+        val_feeder = TCGAFeeder_double(**vars(cfg.val_feeder_args))
+    else:
+        train_feeder = Feeder_double(cfg.train_feeder_args.data_path,
+                                     cfg.train_feeder_args.label_path,
+                                     cfg.train_feeder_args.shear_amplitude,
+                                     cfg.train_feeder_args.temperal_padding_ratio)
+        val_feeder = Feeder_double(cfg.val_feeder_args.data_path,
+                                   cfg.val_feeder_args.label_path,
+                                   cfg.val_feeder_args.shear_amplitude,
+                                   cfg.val_feeder_args.temperal_padding_ratio)
 
     # create dataloaders
 
@@ -53,7 +63,7 @@ if __name__ == '__main__':
         shuffle=True,
         pin_memory=True,    # set True when memory is abundant
         num_workers=num_workers,
-        persistent_workers=True,
+        persistent_workers=num_workers > 0,
         drop_last=True)
 
     val_loader = DataLoader(
@@ -62,7 +72,7 @@ if __name__ == '__main__':
         shuffle=False,
         pin_memory=True,    # set True when memory is abundant
         num_workers=num_workers,
-        persistent_workers=True,
+        persistent_workers=num_workers > 0,
         drop_last=True)
 
     # init wandb logger
@@ -83,15 +93,16 @@ if __name__ == '__main__':
 
     checkpoint_callback = PeriodicCheckpoint(dirpath=cfg.work_dir, every=cfg.save_interval)
 
-    # init trainer
+    # init trainer (accelerator: gpu | cpu ; DDP only with several devices)
+    multi_device = num_devices > 1
     trainer = pl.Trainer(
-        accelerator='gpu',
+        accelerator=getattr(cfg, 'accelerator', 'gpu'),
         devices=cfg.device,
         max_epochs=cfg.num_epoch,
         log_every_n_steps=cfg.log_interval,
         accumulate_grad_batches=1,
-        sync_batchnorm=True,
-        strategy="ddp_find_unused_parameters_false",
+        sync_batchnorm=multi_device,
+        strategy="ddp_find_unused_parameters_false" if multi_device else None,
         num_nodes=1,
         logger=wandb_logger,
         callbacks=[checkpoint_callback],

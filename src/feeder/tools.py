@@ -14,7 +14,10 @@ transform_order = {
 
 
 def process_stream(data, stream):
-    if stream == 'joint':
+    if stream in ('none', None):
+        # tabular data (TCGA): no joint / motion / bone streams
+        return data
+    elif stream == 'joint':
         return data
 
     elif stream == 'motion':

@@ -1,0 +1,76 @@
+# Self-supervised pre-training of HYSP on TCGA gene expression (no labels used).
+# Starting values, not tuned yet. Data: `python tools/prepare_tcga.py` first.
+dataset: tcga
+work_dir: checkpoints/hysp/tcga/pretrain
+resume_from: None   # None | path
+weights: None
+
+# training
+accelerator: gpu    # gpu | cpu  (cpu on a Mac: float64 hyperbolic ops are not supported by MPS)
+device: 1
+num_workers: 4      # 0 = load data in the main process
+batch_size: 256
+val_batch_size: 256
+num_epoch: 200      # must go beyond final_hyper_epoch
+stream: none        # tabular data: no joint / motion / bone streams
+hyper: true
+precision: 32
+
+# optim
+nesterov: False
+weight_decay: 1e-4
+base_lr: 0.1        # original: 0.2 for batch 512
+lr_min: 0.
+optimizer: RiemannianSGD    # SGD | RiemannianSGD
+scheduler: step
+step: [150]
+warmup_step: 10     # only with schedule = cosine
+
+# log (an epoch = 26 steps with batch 256)
+log_interval: 10
+save_interval: 50
+eval_interval: 5
+
+wandb:
+  enable: false
+  name: HYSP - tcga
+  group: tcga
+  project: hysp-tcga
+  entity: None
+  save_dir: ./
+
+# model
+model: hysp
+model_args:
+  encoder: mlp
+  pretrain: True
+  in_channels: 5000                 # number of genes kept by prepare_tcga.py
+  mlp_hidden_dims: [2048]
+  out_channels: 1024
+  projection_hidden_size: [1024,1024]
+  predictor_hidden_size: [1024,1024]
+  moving_average_decay: 0.99        # original 0.999, but ~25x fewer steps here
+  dropout: 0.1
+  hyper_c: 1.
+
+# switch from euclidean to hyperbolic
+curriculum: true
+initial_hyper_epoch: 50
+final_hyper_epoch: 100
+
+# feeders (augmentations used to build the two views)
+train_feeder_args:
+  data_path: data/cancer/processed/train_data.npy
+  label_path: data/cancer/processed/train_label.pkl
+  augment: true
+  noise_std: 0.1
+  mask_prob: 0.2
+  scarf_prob: 0.2
+
+val_feeder_args:
+  data_path: data/cancer/processed/val_data.npy
+  label_path: data/cancer/processed/val_label.pkl
+  augment: true
+  noise_std: 0.1
+  mask_prob: 0.2
+  scarf_prob: 0.2

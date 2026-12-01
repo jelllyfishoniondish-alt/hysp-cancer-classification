@@ -118,7 +118,13 @@ def load_weights(model, weights_path, ignore_weights=None, protocol=None):
 
     if weights_path != 'None':
         print("Loading weights from {}".format(weights_path))
-        weights = torch.load(weights_path, map_location='cpu')['state_dict']
+        # weights_only=False: since PyTorch 2.6 the default (True) refuses the argparse.Namespace
+        # stored in our own Lightning checkpoints
+        try:
+            ckpt = torch.load(weights_path, map_location='cpu', weights_only=False)
+        except TypeError:   # PyTorch < 1.13 has no weights_only argument
+            ckpt = torch.load(weights_path, map_location='cpu')
+        weights = ckpt['state_dict']
         weights = OrderedDict([[k.split('model.')[-1],
                                 v.cpu()] for k, v in weights.items()])
 

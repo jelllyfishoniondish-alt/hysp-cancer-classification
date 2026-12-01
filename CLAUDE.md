@@ -116,8 +116,13 @@ enseignants https://drive.google.com/drive/folders/1FzvH_hLan5-ISk38I_XBVojcvRQ1
 Deux fichiers dans `data/cancer/` (ignorés par git, ne jamais les committer) :
 
 - `mRNA_coding.omics.parquet` (~820 Mo) : matrice d'expression
-  échantillons × gènes. Dimensions et normalisation : **À VÉRIFIER**
-  (log ? TPM ? valeurs manquantes ?).
+  **9 349 échantillons × 19 887 gènes** (colonnes `ENSG…`, float32) + une colonne
+  `caseID` = code d'aliquote (ex. `TCGA-HQ-A5ND-01A-11R-A26T-07`).
+  Valeurs **non log-transformées** (0 à ~294 000, médiane ~0,04, ~48 % de zéros),
+  aucune valeur manquante.
+  ⚠️ Seuls 9 349 des 10 374 échantillons de `label.parquet` ont une expression :
+  après jointure, `Normal` = 669 (et non 1 354), 8 635 patients dont 706 avec
+  plusieurs échantillons (649 paires tumeur + normal).
 - `label.parquet` : 10 374 lignes × 9 colonnes, une par échantillon.
   - `sampleID` (ex. `TCGA-BL-A0C8-01A`, unique) : clé de jointure avec la matrice
     (à vérifier : index ou colonne côté mRNA).
@@ -144,10 +149,48 @@ SSL sans étiquettes, (2) fine-tuning, (3) test.
   BLCA (129/413). Choix à faire (et à demander aux enseignants) : un classifieur
   global de sous-types ou un par cancer (ex. BRCA : 5 sous-types, 1 103 échantillons).
 - Jointure expression ↔ étiquettes par `sampleID`, pas par `patient`
-  (1 407 patients ont plusieurs échantillons).
+  (1 407 patients ont plusieurs échantillons). Vérifié : `sampleID` = les 16
+  premiers caractères de `caseID`, et `caseID` = l'entrée `mRNA_coding|…` de
+  `cases` ; les 9 349 échantillons sont appariés.
 - Découpage : stratifié par `cancer_type`, groupé par `patient`, graine fixe,
   indices sauvegardés dans un fichier commun à toutes les expériences.
 - Autres tâches possibles si le temps le permet : tumeur vs normal, `surv_class`.
+
+### Données prétraitées
+
+`python tools/prepare_tcga.py` (depuis la racine du dépôt) lit `data/cancer/*.parquet`
+et écrit dans `data/cancer/processed/` (ignoré par git) :
+log2(x+1) → découpage par patient stratifié sur `cancer_type` (graine 42,
+train 6 671 / val 1 350 / test 1 328, ~71/14/14 %) → suppression des gènes quasi
+nuls (< 1 dans > 90 % du train) → 5 000 gènes les plus variables (train) →
+z-score (moyenne / écart-type du train).
+Fichiers : `{train,val,test}_data.npy` (N × 5000, float32),
+`{train,val,test}_label.pkl` (`(noms, étiquettes)`, même format que le feeder
+original), `metadata.csv` (colonne `split` = fichier commun des indices),
+`genes.txt`, `classes.txt`, `preprocess_stats.npz`.
+Baseline : `python tools/tcga_baseline.py` (régression logistique).
+⚠️ Correspondance avec les trois ensembles demandés (pré-entraînement /
+fine-tuning / test) et leurs proportions : en attente de la réponse des enseignants.
+
+### HYSP sur TCGA
+
+- Feeder : `src/feeder/tcga_feeder.py` (`TCGAFeeder_double` pour le
+  pré-entraînement, `TCGAFeeder_single` pour l'évaluation ; augmentations SCARF,
+  masquage, bruit gaussien ; `label_fraction` pour le protocole semi).
+- Encodeur : `src/net/mlp_encoder.py`, choisi par `model_args.encoder: mlp`.
+- Configs : `config/cancer/pretext/pretext_tcga.yaml`, `config/cancer/eval/eval_tcga.yaml`
+  (`dataset: tcga`, `stream: none`, `accelerator: gpu | cpu`). Valeurs de départ, non réglées.
+
+```bash
+python main_pretrain.py --config config/cancer/pretext/pretext_tcga.yaml
+python main_eval.py --config config/cancer/eval/eval_tcga.yaml
+```
+
+Sur Mac : `accelerator: cpu` (MPS ne gère pas le float64 des opérations
+hyperboliques) ; environnement local : `python3 -m venv --system-site-packages .venv`
+puis `pip install "pytorch-lightning==1.9.5" torchmetrics geoopt pyyaml`
+(testé : torch 2.10.0, Lightning 1.9.5, torchmetrics 1.9.0, geoopt 0.5.1, Python 3.13).
+Un epoch de pré-entraînement ≈ 8 s sur CPU (M4).
 
 ### Ce qu'il faut changer dans HYSP pour ces données
 
@@ -170,5 +213,33 @@ SSL sans étiquettes, (2) fine-tuning, (3) test.
 | Yujing DONG | @dyjdyj123 | À COMPLÉTER |
 
 ## Journal des décisions et pièges
+
+- 2026-11-28 — ⚠️ **Saturation hyperbolique (à résoudre)** : avec l'encodeur MLP,
+  les sorties du prédicteur ont une norme ~13 à l'initialisation et ~60 après la
+  phase cosinus. `expmap0` les envoie toutes sur le bord de la boule
+  (1 − ‖x‖ = 1e-5, la limite de `project`) : la distance de Poincaré vaut alors
+  16,81 pour tous les échantillons et **son gradient est exactement nul**. La
+  phase hyperbolique n'apprend donc rien en l'état. À vérifier pendant la
+  reproduction NTU (le même problème existe-t-il avec ST-GCN ?), puis choisir
+  une correction : écrêtage de la norme avant `expmap0` (clipped hyperbolic
+  features), facteur d'échelle fixe ou appris, etc. Script de diagnostic : mesurer
+  ‖q‖, 1 − ‖expmap0(q)‖ et la norme du gradient de l'encodeur.
+- 2026-11-28 — PyTorch ≥ 2.6 : `torch.load` refuse par défaut les checkpoints
+  Lightning (ils contiennent un `argparse.Namespace`) → `load_weights` passe
+  `weights_only=False` et `main_pretrain.py` autorise `Namespace` pour `resume_from`.
+- 2026-11-28 — PyTorch récent : l'argument `verbose` des schedulers de LR n'existe
+  plus → supprimé dans `train_learners.py` / `eval_learners.py`.
+- 2026-11-28 — Lightning 1.9.5 (`validation_epoch_end`, `strategy=None`) fonctionne
+  avec PyTorch 2.10 / Python 3.13 sur Mac (CPU). `lightning-flash` et `wandb` ne
+  sont plus importés que si on les utilise (LARS, `wandb.enable`).
+
+- 2026-11-27 — La classification `cancer_type` est très facile : une simple
+  régression logistique sur 5 000 gènes atteint 98,1 % d'accuracy en test
+  (F1 macro 0,981). Pour montrer l'intérêt de HYSP, privilégier les régimes à
+  peu d'étiquettes (1 %, 10 %), les sous-types et l'analyse de l'incertitude.
+  Confusions principales : LUAD↔LUSC, KIRC↔KIRP, PRAD/THCA↔Normal.
+- 2026-11-27 — Découpage par patient obligatoire : 649 patients ont une paire
+  tumeur + tissu normal ; sans regroupement, le modèle pourrait « reconnaître le
+  patient ».
 
 <!-- Ajouter ici, du plus récent au plus ancien : date — décision ou piège — pourquoi -->

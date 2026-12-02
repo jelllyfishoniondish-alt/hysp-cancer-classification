@@ -16,7 +16,9 @@ class BaseLearner(pl.LightningModule):
         self.cfg = cfg
         self.lr = cfg.lr
         self.lr_min = cfg.lr_min
-        self.metrics = HyperMetrics(c=cfg.model_args.hyper_c)
+        self.metrics = HyperMetrics(c=cfg.model_args.hyper_c,
+                                    clip_r=getattr(cfg.model_args, 'hyper_clip_r', None),
+                                    scale=getattr(cfg.model_args, 'hyper_scale', None))
 
     def configure_optimizers(self):
         if self.cfg.optimizer == 'SGD':

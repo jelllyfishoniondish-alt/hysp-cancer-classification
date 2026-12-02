@@ -52,6 +52,10 @@ model_args:
   moving_average_decay: 0.99        # original 0.999, but ~25x fewer steps here
   dropout: 0.1
   hyper_c: 1.
+  # shrink q, k before expmap0, otherwise every point lands on the border of the ball and the
+  # Poincaré loss has a zero gradient (see CLAUDE.md, 2026-12-02). Chosen after a 30-epoch comparison.
+  hyper_scale: 0.05                 # x <- 0.05 * x (keeps the relative norms -> radii stay spread)
+  hyper_clip_r: null                # x <- min(1, r/|x|) x ; tested: all radii become equal
 
 # switch from euclidean to hyperbolic
 curriculum: true

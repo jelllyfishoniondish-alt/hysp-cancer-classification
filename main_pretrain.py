@@ -15,11 +15,6 @@ pl.seed_everything(123)
 # torch.use_deterministic_algorithms(True)
 torch.backends.cuda.matmul.allow_tf32 = True
 torch.backends.cudnn.allow_tf32 = True
-# PyTorch >= 2.6 loads checkpoints with weights_only=True: allow the argparse.Namespace config
-# stored in our checkpoints so that `resume_from` keeps working
-if hasattr(torch.serialization, 'add_safe_globals'):
-    import argparse
-    torch.serialization.add_safe_globals([argparse.Namespace])
 
 if __name__ == '__main__':
 

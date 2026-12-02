@@ -2,9 +2,16 @@ from . import utils
 
 import argparse
 import yaml
+import torch
 import pytorch_lightning as pl
 from pytorch_lightning.callbacks import ModelCheckpoint
 from pathlib import Path
+
+# PyTorch >= 2.6 loads checkpoints with weights_only=True: allow the config objects stored in our
+# Lightning checkpoints (argparse.Namespace, pathlib paths) so that `resume_from` (pre-training)
+# and `ckpt_path='best'` (final test in main_eval.py) keep working
+if hasattr(torch.serialization, 'add_safe_globals'):
+    torch.serialization.add_safe_globals([argparse.Namespace, type(Path())])
 
 
 def load_config(name):

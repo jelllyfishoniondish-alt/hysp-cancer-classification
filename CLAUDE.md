@@ -168,7 +168,10 @@ Fichiers : `{train,val,test}_data.npy` (N × 5000, float32),
 `{train,val,test}_label.pkl` (`(noms, étiquettes)`, même format que le feeder
 original), `metadata.csv` (colonne `split` = fichier commun des indices),
 `genes.txt`, `classes.txt`, `preprocess_stats.npz`.
-Baseline : `python tools/tcga_baseline.py` (régression logistique).
+Baselines (phase 3) : `python tools/tcga_baseline.py [--label_fraction 0.01 --subset_seed 1
+--C 0.01 0.1 1 10 --out ...json]` (régression logistique, C choisi sur la validation) et
+`config/cancer/eval/supervised_scratch_tcga.yaml` (même MLP entraîné de zéro, sans
+pré-entraînement). Tableau : `python tools/collect_results.py <dossiers> --out results/<nom>`.
 **Protocole retenu (2026-12-02)** pour les trois ensembles demandés, comme dans
 l'article (pré-entraînement et évaluation sur le même ensemble d'entraînement) :
 
@@ -289,3 +292,15 @@ Un epoch de pré-entraînement ≈ 8 s sur CPU (M4).
   Non couvert : l'évaluation avec `hyper: true` (classifieur hyperbolique) n'applique pas
   ce facteur. Diagnostic : `python tools/check_hyperbolic.py -c <config> [--ckpt ...]`.
   Sans wandb, les métriques vont dans `<work_dir>/logs/version_*/metrics.csv`.
+- 2026-12-03 — **Baselines TCGA** (`results/tcga_baselines_2026-12-03.md`, test, 1 % = 3 graines) :
+
+  | Méthode | 100 % (6 671) | 10 % (668) | 1 % (69) |
+  |---|---|---|---|
+  | Régression logistique | 98,19 / 0,981 | 95,78 / 0,956 | 86,40 ± 0,96 / 0,852 |
+  | MLP supervisé de zéro | 97,74 / 0,977 | 95,63 / 0,953 | 84,81 ± 0,63 / 0,834 |
+
+  (accuracy % / F1 macro). Avec toutes les étiquettes la tâche est presque résolue par
+  un modèle linéaire ; l'écart à exploiter pour HYSP est à 1 % (≈ 85 %) et, dans une
+  moindre mesure, à 10 %. Limites : 10 % avec une seule graine ; à 1 % le MLP ne fait
+  qu'un pas par epoch (69 échantillons = 1 lot), donc 100 pas en tout — même réglage
+  que pour l'évaluation de HYSP, pour comparer à protocole égal.

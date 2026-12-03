@@ -1,0 +1,71 @@
+# Baseline: the same MLP encoder + linear classifier trained from scratch with labels only
+# (no pre-training). Same splits, label fractions and seeds as eval_tcga.yaml:
+#   python main_eval.py -c config/cancer/eval/supervised_scratch_tcga.yaml            # 100 %
+#   set train_feeder_args.label_fraction (0.1 | 0.01) and subset_seed (0 | 1 | 2) for few labels
+dataset: tcga
+work_dir: checkpoints/hysp/tcga/supervised_scratch
+weights: None       # no pre-training
+ignore_weights: [online_projector, online_predictor, target_encoder, target_projector, queue]
+
+# training
+accelerator: gpu    # gpu | cpu
+device: 1
+batch_size: 256
+num_workers: 4
+test_batch_size: 512
+num_epoch: 100
+stream: none
+protocol: supervised   # encoder trained too
+hyper: false
+precision: 32
+
+# optim
+nesterov: False
+weight_decay: 0.0
+base_lr: 0.1        # classifier
+encoder_lr: 0.1     # same as the classifier: nothing pre-trained to preserve
+optimizer: SGD
+step: [60, 80]
+
+# model
+model: hysp
+model_args:
+  encoder: mlp
+  pretrain: False
+  in_channels: 5000
+  mlp_hidden_dims: [2048]
+  out_channels: 1024
+  num_classes: 19
+  dropout: 0.1
+  hyper_c: 1.
+
+# log
+save_interval: -1
+eval_interval: 5
+
+# wandb
+wandb:
+  enable: False
+  name: HYSP - tcga eval
+  group: tcga
+  project: hysp-tcga
+
+# feeders — split protocol (see CLAUDE.md):
+#   pre-training: train split without labels ; fine-tuning: same samples with 100 / 10 / 1 % of labels
+#   test_feeder_args: validation split, used to choose the best epoch
+#   final_test_feeder_args: test split, evaluated once with the best checkpoint
+#     -> <work_dir>/<run>/test_results.json, test_logits.npy, test_targets.npy
+train_feeder_args:
+  data_path: data/cancer/processed/train_data.npy
+  label_path: data/cancer/processed/train_label.pkl
+  augment: false
+  label_fraction: null   # null = all labels (10% with protocol semi) ; e.g. 0.01 or 0.1
+  subset_seed: 0         # which random subset of labels (use 0, 1, 2 for 1%)
+test_feeder_args:
+  data_path: data/cancer/processed/val_data.npy
+  label_path: data/cancer/processed/val_label.pkl
+  augment: false
+final_test_feeder_args:
+  data_path: data/cancer/processed/test_data.npy
+  label_path: data/cancer/processed/test_label.pkl
+  augment: false

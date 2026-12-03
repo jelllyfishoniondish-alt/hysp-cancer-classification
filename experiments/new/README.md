@@ -13,7 +13,8 @@ Tâche principale : `cancer_type`, 19 classes (18 cancers + Normal).
 - [x] Feeder tabulaire dans `src/feeder/` qui renvoie deux vues augmentées
 - [x] Encodeur MLP dans `src/net/`, branché à la place de ST-GCN
 - [x] Corriger la saturation de la boule de Poincaré → `hyper_scale: 0.05` (voir `CLAUDE.md`, 2026-12-02)
-- [ ] Baselines : régression logistique, MLP supervisé, HYSP sans hyperbolique
+- [x] Baselines : régression logistique, MLP supervisé (100 / 10 / 1 %) → `results/tcga_baselines_2026-12-03.md`
+- [ ] Baseline HYSP sans hyperbolique (cosinus seul) : avec les expériences de la phase 5
 - [ ] Protocoles : linéaire, semi-supervisé (10 % des étiquettes), fine-tuning
 - [ ] Métriques : accuracy + F1 macro ; analyse de l'incertitude (rayon) par classe
 
@@ -23,3 +24,4 @@ Tâche principale : `cancer_type`, 19 classes (18 cancers + Normal).
 |---|---|---|---|---|---|
 | 2026-11-27 | Yujing | branche `tcga-preprocessing` | `tools/prepare_tcga.py` (défauts) + `tools/tcga_baseline.py` (C=1) | Régression logistique, `cancer_type` 19 classes : test acc 0,981, F1 macro 0,981 (val 0,970 / 0,969) | 5 000 gènes, toutes les étiquettes du train ; sert de contrôle du prétraitement et de baseline |
 | 2026-12-02 | Yujing | branche `tcga-phase2-hyperbolic` | `pretext_tcga.yaml`, 30 epochs, curriculum 5→15, CPU ; 6 variantes | Sans correction : perte de Poincaré figée à 16,81, gradient nul. Échelle 0,05 : perte hyp. 0,63→0,44, rayons dispersés (σ 0,12) ; linéaire val ≈ 95 % pour toutes les variantes | Choix `hyper_scale: 0.05` ; l'écrêtage met tous les rayons égaux ; tableau complet dans `CLAUDE.md` |
+| 2026-12-03 | Yujing | branche `tcga-phase3-baselines` | `tools/tcga_baseline.py` (C ∈ {0,01 ; 0,1 ; 1 ; 10} choisi sur val) ; `supervised_scratch_tcga.yaml` (CPU) ; 100 % / 10 % graine 0 / 1 % graines 0-1-2 | Test : rég. log. 98,19 / 95,78 / 86,40 ± 0,96 ; MLP de zéro 97,74 / 95,63 / 84,81 ± 0,63 | L'intérêt du pré-entraînement se jouera à 1 % et 10 % |

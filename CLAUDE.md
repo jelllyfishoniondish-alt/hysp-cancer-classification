@@ -186,6 +186,27 @@ l'article (pré-entraînement et évaluation sur le même ensemble d'entraîneme
 tout le test), `test_logits.npy` et `test_targets.npy` dans
 `<work_dir>/<protocole>[_<pct>pct_seed<graine>]/`.
 
+### Tâche sous-types (phase 4)
+
+`python tools/prepare_tcga_subtype.py` → `data/cancer/processed_subtype/` (même format).
+Un seul classifieur global sur les sous-types moléculaires de tous les cancers
+(ex. `BRCA.LumA`, `KIRC.1`, `GI.CIN`). Mêmes échantillons, gènes, z-score et
+**même découpage par patient** que `cancer_type` : le même encodeur HYSP pré-entraîné
+sert aux deux tâches (pas de nouveau découpage, sinon des échantillons vus au
+pré-entraînement passeraient dans le test).
+- Gardés : tumeurs avec un sous-type connu. Exclus : tissu normal, OV / CESC / SARC
+  (aucun sous-type), sous-types inconnus `*.NA` et `*.-`.
+- Classes gardées : ≥ 20 échantillons au total **et** ≥ 3 en val et en test (le
+  découpage est stratifié sur `cancer_type`, certains sous-types étaient presque absents
+  du test, ex. `GBM_LGG.PA-like` : 0). Résultat : **50 classes**, train 3 752 /
+  val 751 / test 748 ; 16 classes écartées (liste affichée par le script).
+- `GI.*` regroupe COAD et STAD : le sous-type ne dit pas l'organe.
+- À 1 % d'étiquettes, `stratified_subset` garde au moins 1 échantillon par classe :
+  la plupart des classes n'en ont qu'un.
+- Configs : `config/cancer/eval/eval_tcga_subtype.yaml` (HYSP),
+  `config/cancer/eval/supervised_scratch_tcga_subtype.yaml` (MLP de zéro) ;
+  régression logistique : `tools/tcga_baseline.py --data data/cancer/processed_subtype`.
+
 ### HYSP sur TCGA
 
 - Feeder : `src/feeder/tcga_feeder.py` (`TCGAFeeder_double` pour le
@@ -304,3 +325,16 @@ Un epoch de pré-entraînement ≈ 8 s sur CPU (M4).
   moindre mesure, à 10 %. Limites : 10 % avec une seule graine ; à 1 % le MLP ne fait
   qu'un pas par epoch (69 échantillons = 1 lot), donc 100 pas en tout — même réglage
   que pour l'évaluation de HYSP, pour comparer à protocole égal.
+- 2026-12-03 — **Tâche sous-types** (50 classes, voir « Tâche sous-types (phase 4) »).
+  Baselines (`results/tcga-subtype_baselines_2026-12-03.md`, test, accuracy % / F1 macro) :
+
+  | Méthode | 100 % (3 752) | 10 % (376) | 1 % (57), 3 graines |
+  |---|---|---|---|
+  | Régression logistique | 86,10 / 0,798 | 74,47 / 0,626 | 55,61 ± 3,49 / 0,436 |
+  | MLP supervisé de zéro | 86,36 / 0,817 | 74,73 / 0,637 | 52,45 ± 3,08 / 0,416 |
+
+  Bien plus difficile que `cancer_type` (98 %) : marge réelle pour HYSP, surtout à
+  10 % et 1 %. F1 macro nettement sous l'accuracy : les petites classes sont mal
+  reconnues. Test de fumée de `eval_tcga_subtype.yaml` (checkpoint 30 epochs de la
+  phase 2, 10 epochs de sonde linéaire) : val 73,8 % — sert seulement à vérifier la config.
+

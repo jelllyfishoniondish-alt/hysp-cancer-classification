@@ -1,6 +1,8 @@
+import json
 import multiprocessing as mp
 from pathlib import Path
 
+import numpy as np
 import pytorch_lightning as pl
 from pytorch_lightning.callbacks import ModelCheckpoint
 from pytorch_lightning.loggers import WandbLogger
@@ -25,8 +27,17 @@ if __name__ == '__main__':
 
     # train data loading
     partial_sample = True if cfg.protocol == 'semi' else False
+    is_tcga = getattr(cfg, 'dataset', 'skeleton') == 'tcga'
 
-    cfg.work_dir = Path(cfg.work_dir).joinpath(cfg.protocol)
+    # output folder: <work_dir>/<protocol>, plus the label fraction and its seed for TCGA
+    run_name = cfg.protocol
+    if is_tcga:
+        train_args = vars(cfg.train_feeder_args)
+        if partial_sample and train_args.get('label_fraction') is None:
+            train_args['label_fraction'] = 0.1      # same 10% as the original semi protocol
+        if train_args.get('label_fraction') is not None:
+            run_name += f"_{float(train_args['label_fraction']) * 100:g}pct_seed{train_args.get('subset_seed', 0)}"
+    cfg.work_dir = Path(cfg.work_dir).joinpath(run_name)
     try:
         print(f"Creating directory {str(cfg.work_dir)}...")
         cfg.work_dir.mkdir(parents=True)
@@ -36,10 +47,7 @@ if __name__ == '__main__':
     num_devices = len(cfg.device) if isinstance(cfg.device, list) else int(cfg.device)
 
     # initialize data feeder
-    if getattr(cfg, 'dataset', 'skeleton') == 'tcga':
-        train_args = vars(cfg.train_feeder_args)
-        if partial_sample and train_args.get('label_fraction') is None:
-            train_args['label_fraction'] = 0.1      # same 10% as the original semi protocol
+    if is_tcga:
         train_feeder = TCGAFeeder_single(**train_args)
         test_feeder = TCGAFeeder_single(**vars(cfg.test_feeder_args))
     else:
@@ -55,9 +63,14 @@ if __name__ == '__main__':
 
     # create dataloaders
 
+    # with few labels (e.g. 1% = 69 samples) a batch of 256 + drop_last would give 0 training steps
+    train_batch_size = min(cfg.batch_size, len(train_feeder))
+    if train_batch_size < cfg.batch_size:
+        print(f"Only {len(train_feeder)} training samples: batch size reduced to {train_batch_size}")
+
     train_loader = DataLoader(
         dataset=train_feeder,
-        batch_size=cfg.batch_size,
+        batch_size=train_batch_size,
         shuffle=True,
         pin_memory=True,    # set True when memory is abundant
         num_workers=num_workers,
@@ -110,5 +123,29 @@ if __name__ == '__main__':
         detect_anomaly=True
     )
 
-    # start training
+    # start training (the best epoch is chosen on test_loader = the validation split for TCGA)
     trainer.fit(learner, train_loader, test_loader)
+
+    # final evaluation of the best checkpoint on the held-out test split, used only once
+    final_args = getattr(cfg, 'final_test_feeder_args', None)
+    if is_tcga and final_args is not None:
+        final_loader = DataLoader(dataset=TCGAFeeder_single(**vars(final_args)),
+                                  batch_size=cfg.test_batch_size, shuffle=False, num_workers=0)
+        best = checkpoint_callback.best_model_path
+        trainer.test(learner, dataloaders=final_loader, ckpt_path=best if best else None)
+
+        results = dict(learner.test_results,
+                       protocol=cfg.protocol,
+                       label_fraction=train_args.get('label_fraction'),
+                       subset_seed=train_args.get('subset_seed', 0),
+                       train_samples=len(train_feeder),
+                       pretrained_weights=str(cfg.weights),
+                       best_checkpoint=best,
+                       best_val_top1_acc=(float(checkpoint_callback.best_model_score)
+                                          if checkpoint_callback.best_model_score is not None else None))
+        with open(cfg.work_dir / 'test_results.json', 'w') as f:
+            json.dump(results, f, indent=2)
+        pred, target = learner.test_outputs
+        np.save(cfg.work_dir / 'test_logits.npy', pred)
+        np.save(cfg.work_dir / 'test_targets.npy', target)
+        print(f"Test results saved to {cfg.work_dir / 'test_results.json'}")

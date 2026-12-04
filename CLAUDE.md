@@ -169,8 +169,19 @@ Fichiers : `{train,val,test}_data.npy` (N × 5000, float32),
 original), `metadata.csv` (colonne `split` = fichier commun des indices),
 `genes.txt`, `classes.txt`, `preprocess_stats.npz`.
 Baseline : `python tools/tcga_baseline.py` (régression logistique).
-⚠️ Correspondance avec les trois ensembles demandés (pré-entraînement /
-fine-tuning / test) et leurs proportions : en attente de la réponse des enseignants.
+**Protocole retenu (2026-12-02)** pour les trois ensembles demandés, comme dans
+l'article (pré-entraînement et évaluation sur le même ensemble d'entraînement) :
+
+| Ensemble | Données | Étiquettes |
+|---|---|---|
+| Pré-entraînement | train (6 671) | non utilisées |
+| Fine-tuning / sonde linéaire | train | 100 %, 10 % ou 1 % (`label_fraction`, sous-ensemble stratifié ; 3 graines `subset_seed` pour 1 %) |
+| Choix de la meilleure époque | val (1 350) | oui |
+| Résultat final | test (1 328), **une seule fois** avec le meilleur checkpoint | oui |
+
+`main_eval.py` écrit `test_results.json` (accuracy, top-5, F1 macro calculés sur
+tout le test), `test_logits.npy` et `test_targets.npy` dans
+`<work_dir>/<protocole>[_<pct>pct_seed<graine>]/`.
 
 ### HYSP sur TCGA
 
@@ -213,6 +224,16 @@ Un epoch de pré-entraînement ≈ 8 s sur CPU (M4).
 | Yujing DONG | @dyjdyj123 | À COMPLÉTER |
 
 ## Journal des décisions et pièges
+
+- 2026-12-02 — **Décision : TCGA d'abord**, la reproduction NTU est reportée
+  (exception à la règle « Reproduction d'abord »). Raison : délais (rendu le
+  14/12) et calcul ; tout TCGA tourne sur Mac (≈ 30 min par pré-entraînement).
+  Conséquence : un mauvais score TCGA ne pourra pas être attribué à coup sûr à
+  l'adaptation plutôt qu'au code d'origine → le signaler dans le rapport.
+- 2026-12-02 — Protocole de découpage TCGA fixé sans réponse des enseignants
+  (voir « Données prétraitées ») : la val choisit l'époque, le test ne sert
+  qu'une fois. Avant, le meilleur score était choisi directement sur
+  l'ensemble évalué, ce qui surestime le résultat.
 
 - 2026-11-28 — ⚠️ **Saturation hyperbolique (à résoudre)** : avec l'encodeur MLP,
   les sorties du prédicteur ont une norme ~13 à l'initialisation et ~60 après la

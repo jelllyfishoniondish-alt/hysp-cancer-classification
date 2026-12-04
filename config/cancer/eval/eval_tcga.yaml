@@ -49,15 +49,22 @@ wandb:
   group: tcga
   project: hysp-tcga
 
-# feeders
-# The best epoch is selected on this "test" loader, so use the validation split while
-# developing and switch to test_data.npy / test_label.pkl only for the final numbers.
+# feeders — split protocol (see CLAUDE.md):
+#   pre-training: train split without labels ; fine-tuning: same samples with 100 / 10 / 1 % of labels
+#   test_feeder_args: validation split, used to choose the best epoch
+#   final_test_feeder_args: test split, evaluated once with the best checkpoint
+#     -> <work_dir>/<run>/test_results.json, test_logits.npy, test_targets.npy
 train_feeder_args:
   data_path: data/cancer/processed/train_data.npy
   label_path: data/cancer/processed/train_label.pkl
   augment: false
   label_fraction: null   # null = all labels (10% with protocol semi) ; e.g. 0.01 or 0.1
+  subset_seed: 0         # which random subset of labels (use 0, 1, 2 for 1%)
 test_feeder_args:
   data_path: data/cancer/processed/val_data.npy
   label_path: data/cancer/processed/val_label.pkl
+  augment: false
+final_test_feeder_args:
+  data_path: data/cancer/processed/test_data.npy
+  label_path: data/cancer/processed/test_label.pkl
   augment: false

@@ -4,7 +4,7 @@ import torch
 import torch.nn as nn
 from src.feeder.tools import process_stream
 from geoopt.optim import RiemannianSGD
-from torchmetrics import Accuracy
+from torchmetrics import Accuracy, F1Score
 
 from src.net.hysp import HYSP
 from src.net.skeletonclr import SkeletonCLR
@@ -91,6 +91,29 @@ class EvalLearner(pl.LightningModule):
         for k, v in log_dict.items():
             self.print(k, '\t=\t', v)
         self.print()
+
+    # final evaluation on the held-out test set (main_eval.py: trainer.test with the best checkpoint)
+    def test_step(self, batch, _):
+        output, label = self.forward(batch)
+        return {'pred': output.detach(), 'target': label}
+
+    def test_epoch_end(self, outputs):
+        pred = torch.cat([o['pred'] for o in outputs]).float()
+        target = torch.cat([o['target'] for o in outputs])
+        n_classes = self.cfg.model_args.num_classes
+        top1 = (pred.argmax(dim=1) == target).float().mean().item()
+        top5 = Accuracy(task='multiclass', num_classes=n_classes,
+                        top_k=min(5, n_classes)).to(pred.device)(pred, target).item()
+        f1 = F1Score(task='multiclass', num_classes=n_classes, average='macro').to(pred.device)(pred, target).item()
+
+        # computed on the whole test set (not averaged over batches)
+        self.test_results = {'test_top1_acc': round(top1 * 100, 2), 'test_top5_acc': round(top5 * 100, 2),
+                             'test_macro_f1': round(f1, 4), 'test_samples': int(len(target))}
+        self.test_outputs = (pred.cpu().numpy(), target.cpu().numpy())
+        self.log_dict(self.test_results)
+        self.print("\n----- Test set -----")
+        for k, v in self.test_results.items():
+            self.print(k, '\t=\t', v)
 
     def configure_optimizers(self):
         optimizer = torch.optim.SGD([{'params': self.model.online_encoder.parameters(), 'lr': self.cfg.encoder_lr},

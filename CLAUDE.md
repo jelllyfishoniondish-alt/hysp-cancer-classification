@@ -168,7 +168,10 @@ Fichiers : `{train,val,test}_data.npy` (N × 5000, float32),
 `{train,val,test}_label.pkl` (`(noms, étiquettes)`, même format que le feeder
 original), `metadata.csv` (colonne `split` = fichier commun des indices),
 `genes.txt`, `classes.txt`, `preprocess_stats.npz`.
-Baseline : `python tools/tcga_baseline.py` (régression logistique).
+Baselines (phase 3) : `python tools/tcga_baseline.py [--label_fraction 0.01 --subset_seed 1
+--C 0.01 0.1 1 10 --out ...json]` (régression logistique, C choisi sur la validation) et
+`config/cancer/eval/supervised_scratch_tcga.yaml` (même MLP entraîné de zéro, sans
+pré-entraînement). Tableau : `python tools/collect_results.py <dossiers> --out results/<nom>`.
 **Protocole retenu (2026-12-02)** pour les trois ensembles demandés, comme dans
 l'article (pré-entraînement et évaluation sur le même ensemble d'entraînement) :
 
@@ -182,6 +185,27 @@ l'article (pré-entraînement et évaluation sur le même ensemble d'entraîneme
 `main_eval.py` écrit `test_results.json` (accuracy, top-5, F1 macro calculés sur
 tout le test), `test_logits.npy` et `test_targets.npy` dans
 `<work_dir>/<protocole>[_<pct>pct_seed<graine>]/`.
+
+### Tâche sous-types (phase 4)
+
+`python tools/prepare_tcga_subtype.py` → `data/cancer/processed_subtype/` (même format).
+Un seul classifieur global sur les sous-types moléculaires de tous les cancers
+(ex. `BRCA.LumA`, `KIRC.1`, `GI.CIN`). Mêmes échantillons, gènes, z-score et
+**même découpage par patient** que `cancer_type` : le même encodeur HYSP pré-entraîné
+sert aux deux tâches (pas de nouveau découpage, sinon des échantillons vus au
+pré-entraînement passeraient dans le test).
+- Gardés : tumeurs avec un sous-type connu. Exclus : tissu normal, OV / CESC / SARC
+  (aucun sous-type), sous-types inconnus `*.NA` et `*.-`.
+- Classes gardées : ≥ 20 échantillons au total **et** ≥ 3 en val et en test (le
+  découpage est stratifié sur `cancer_type`, certains sous-types étaient presque absents
+  du test, ex. `GBM_LGG.PA-like` : 0). Résultat : **50 classes**, train 3 752 /
+  val 751 / test 748 ; 16 classes écartées (liste affichée par le script).
+- `GI.*` regroupe COAD et STAD : le sous-type ne dit pas l'organe.
+- À 1 % d'étiquettes, `stratified_subset` garde au moins 1 échantillon par classe :
+  la plupart des classes n'en ont qu'un.
+- Configs : `config/cancer/eval/eval_tcga_subtype.yaml` (HYSP),
+  `config/cancer/eval/supervised_scratch_tcga_subtype.yaml` (MLP de zéro) ;
+  régression logistique : `tools/tcga_baseline.py --data data/cancer/processed_subtype`.
 
 ### HYSP sur TCGA
 
@@ -289,3 +313,28 @@ Un epoch de pré-entraînement ≈ 8 s sur CPU (M4).
   Non couvert : l'évaluation avec `hyper: true` (classifieur hyperbolique) n'applique pas
   ce facteur. Diagnostic : `python tools/check_hyperbolic.py -c <config> [--ckpt ...]`.
   Sans wandb, les métriques vont dans `<work_dir>/logs/version_*/metrics.csv`.
+- 2026-12-03 — **Baselines TCGA** (`results/tcga_baselines_2026-12-03.md`, test, 1 % = 3 graines) :
+
+  | Méthode | 100 % (6 671) | 10 % (668) | 1 % (69) |
+  |---|---|---|---|
+  | Régression logistique | 98,19 / 0,981 | 95,78 / 0,956 | 86,40 ± 0,96 / 0,852 |
+  | MLP supervisé de zéro | 97,74 / 0,977 | 95,63 / 0,953 | 84,81 ± 0,63 / 0,834 |
+
+  (accuracy % / F1 macro). Avec toutes les étiquettes la tâche est presque résolue par
+  un modèle linéaire ; l'écart à exploiter pour HYSP est à 1 % (≈ 85 %) et, dans une
+  moindre mesure, à 10 %. Limites : 10 % avec une seule graine ; à 1 % le MLP ne fait
+  qu'un pas par epoch (69 échantillons = 1 lot), donc 100 pas en tout — même réglage
+  que pour l'évaluation de HYSP, pour comparer à protocole égal.
+- 2026-12-03 — **Tâche sous-types** (50 classes, voir « Tâche sous-types (phase 4) »).
+  Baselines (`results/tcga-subtype_baselines_2026-12-03.md`, test, accuracy % / F1 macro) :
+
+  | Méthode | 100 % (3 752) | 10 % (376) | 1 % (57), 3 graines |
+  |---|---|---|---|
+  | Régression logistique | 86,10 / 0,798 | 74,47 / 0,626 | 55,61 ± 3,49 / 0,436 |
+  | MLP supervisé de zéro | 86,36 / 0,817 | 74,73 / 0,637 | 52,45 ± 3,08 / 0,416 |
+
+  Bien plus difficile que `cancer_type` (98 %) : marge réelle pour HYSP, surtout à
+  10 % et 1 %. F1 macro nettement sous l'accuracy : les petites classes sont mal
+  reconnues. Test de fumée de `eval_tcga_subtype.yaml` (checkpoint 30 epochs de la
+  phase 2, 10 epochs de sonde linéaire) : val 73,8 % — sert seulement à vérifier la config.
+

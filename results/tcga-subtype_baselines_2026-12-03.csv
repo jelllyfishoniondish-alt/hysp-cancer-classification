@@ -1,0 +1,11 @@
+method,label_pct,subset_seed,train_samples,val_top1,test_top1,test_macro_f1,source
+logreg,100.0,0,3752,85.09,86.1,0.7975,checkpoints/baselines/subtype_logreg/logreg_100pct_seed0.json
+logreg,10.0,0,376,74.17,74.47,0.6255,checkpoints/baselines/subtype_logreg/logreg_10pct_seed0.json
+logreg,1.0,0,57,53.0,51.6,0.3925,checkpoints/baselines/subtype_logreg/logreg_1pct_seed0.json
+logreg,1.0,1,57,57.52,57.89,0.4855,checkpoints/baselines/subtype_logreg/logreg_1pct_seed1.json
+logreg,1.0,2,57,57.52,57.35,0.4304,checkpoints/baselines/subtype_logreg/logreg_1pct_seed2.json
+mlp_supervised_scratch,100.0,0,3752,85.28,86.36,0.8168,checkpoints/hysp/tcga/subtype_supervised_scratch/supervised/test_results.json
+mlp_supervised_scratch,10.0,0,376,73.68,74.73,0.6367,checkpoints/hysp/tcga/subtype_supervised_scratch/supervised_10pct_seed0/test_results.json
+mlp_supervised_scratch,1.0,0,57,47.48,49.33,0.3871,checkpoints/hysp/tcga/subtype_supervised_scratch/supervised_1pct_seed0/test_results.json
+mlp_supervised_scratch,1.0,1,57,50.59,52.54,0.4336,checkpoints/hysp/tcga/subtype_supervised_scratch/supervised_1pct_seed1/test_results.json
+mlp_supervised_scratch,1.0,2,57,55.63,55.48,0.4267,checkpoints/hysp/tcga/subtype_supervised_scratch/supervised_1pct_seed2/test_results.json

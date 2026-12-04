@@ -235,7 +235,7 @@ Un epoch de pré-entraînement ≈ 8 s sur CPU (M4).
   qu'une fois. Avant, le meilleur score était choisi directement sur
   l'ensemble évalué, ce qui surestime le résultat.
 
-- 2026-11-28 — ⚠️ **Saturation hyperbolique (à résoudre)** : avec l'encodeur MLP,
+- 2026-11-28 — **Saturation hyperbolique** (corrigée le 2026-12-02, voir plus bas) : avec l'encodeur MLP,
   les sorties du prédicteur ont une norme ~13 à l'initialisation et ~60 après la
   phase cosinus. `expmap0` les envoie toutes sur le bord de la boule
   (1 − ‖x‖ = 1e-5, la limite de `project`) : la distance de Poincaré vaut alors
@@ -264,3 +264,28 @@ Un epoch de pré-entraînement ≈ 8 s sur CPU (M4).
   patient ».
 
 <!-- Ajouter ici, du plus récent au plus ancien : date — décision ou piège — pourquoi -->
+- 2026-12-02 — **Correction de la saturation : `hyper_scale: 0.05`** (multiplier q et k
+  par 0,05 avant `expmap0`). Options ajoutées dans `model_args` : `hyper_scale` et
+  `hyper_clip_r` (écrêtage), désactivées par défaut dans le code (comportement d'origine),
+  activée dans `pretext_tcga.yaml`. Comparaison sur 30 epochs (curriculum 5 → 15,
+  CPU), évaluation linéaire 30 epochs sur la **validation** (le test n'a pas été utilisé) :
+
+  | Variante | perte hyp. ep. 15 → 30 | écart-type des rayons | % au bord | gradient encodeur | linéaire val |
+  |---|---|---|---|---|---|
+  | aucune (HYSP d'origine) | 16,81 → 16,81 | 0 | 100 % | 0 | 95,7 |
+  | écrêtage r = 2,3 | 4,68 → 4,44 | **0** (tous au même rayon) | 0 % | 0,74 | 94,9 |
+  | échelle 0,1 | 2,02 → 1,81 | 0,039 | 0 % | 0,41 | 94,9 |
+  | **échelle 0,05** | 0,63 → 0,44 | **0,119** | 0 % | 0,20 | 95,1 |
+  | échelle 0,1 + écrêtage 2,3 | 1,28 → 1,13 | 0,070 | 0 % | — | 94,8 |
+  | euclidien (cosinus seul) | — | — | — | — | 95,2 |
+
+  Critères : gradient non nul, perte hyperbolique qui baisse, rayons dispersés (sinon
+  plus d'incertitude « self-paced »). L'écrêtage seul envoie tous les points sur le même
+  rayon tanh(r) : il supprime l'idée même de HYSP. Les accuracies linéaires (±1 point,
+  soit ~13 échantillons sur 1 350) ne départagent pas les variantes sur ce run court.
+  À surveiller sur le run complet (200 epochs, phase cosinus de 50 epochs) :
+  `train/boundary_frac` doit rester ≈ 0 ; la norme avant expmap a culminé à ~52 puis
+  redescendu pendant la phase cosinus (52 × 0,05 = 2,6, loin du bord).
+  Non couvert : l'évaluation avec `hyper: true` (classifieur hyperbolique) n'applique pas
+  ce facteur. Diagnostic : `python tools/check_hyperbolic.py -c <config> [--ckpt ...]`.
+  Sans wandb, les métriques vont dans `<work_dir>/logs/version_*/metrics.csv`.

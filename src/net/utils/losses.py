@@ -3,26 +3,31 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from src.net.utils.tools import HyperMapper
+from src.net.utils.hyperbolic import rescale_before_expmap
 
 
 class PositiveOnlyLoss():
     """A class to compute the positive only loss."""
 
-    def __init__(self, hyper=True, c=1.) -> None:
+    def __init__(self, hyper=True, c=1., clip_r=None, scale=None) -> None:
         """Initialize the positive only loss.
 
         Args:
             hyper (bool, optional): Whether to use hyperbolic loss. Defaults to True.
             c (float, optional): Hyperbolic curvature. Defaults to 1.0.
+            clip_r, scale (float, optional): shrink embeddings before expmap0, see
+                `rescale_before_expmap`. Defaults to None (original behaviour).
         """
         self.hyper = hyper
         self.mapper = HyperMapper(c=c)
+        self.clip_r = clip_r
+        self.scale = scale
 
     def compute(self, x, y, lambda_hyper=1.):
         if self.hyper:
             # expmap of embeddings into poincare ball
-            x = self.mapper.expmap(x)
-            y = self.mapper.expmap(y)
+            x = self.mapper.expmap(rescale_before_expmap(x, self.clip_r, self.scale))
+            y = self.mapper.expmap(rescale_before_expmap(y, self.clip_r, self.scale))
 
             # compute euclidean and hyperbolic loss
             if lambda_hyper <= 1e-7:

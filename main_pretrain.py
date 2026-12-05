@@ -104,7 +104,7 @@ if __name__ == '__main__':
         callbacks=[checkpoint_callback],
         check_val_every_n_epoch=cfg.eval_interval,
         precision=cfg.precision,
-        detect_anomaly=True)
+        detect_anomaly=getattr(cfg, 'detect_anomaly', True))   # False: faster, but no NaN tracing
 
     # start training
     ckpt_path = cfg.resume_from if cfg.resume_from != 'None' else None

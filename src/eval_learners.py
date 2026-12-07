@@ -15,7 +15,32 @@ from src.net.skeletonclr import SkeletonCLR, HyperSkeletonCLR
 from src.net.utils.tools import load_weights
 
 
-class EvalLearner(pl.LightningModule):
+class _EpochEndCompat:
+    """pytorch-lightning >= 2.0 removed validation_epoch_end(outputs) / test_epoch_end(outputs).
+    Collect step outputs and call the original (renamed) methods; works with 1.x and 2.x."""
+
+    def on_validation_epoch_start(self):
+        self._val_outputs = []
+
+    def on_validation_batch_end(self, outputs, batch, batch_idx, dataloader_idx=0):
+        self._val_outputs.append(outputs)
+
+    def on_validation_epoch_end(self):
+        if self._val_outputs:
+            self._legacy_validation_epoch_end(self._val_outputs)
+
+    def on_test_epoch_start(self):
+        self._test_outputs = []
+
+    def on_test_batch_end(self, outputs, batch, batch_idx, dataloader_idx=0):
+        self._test_outputs.append(outputs)
+
+    def on_test_epoch_end(self):
+        if self._test_outputs and hasattr(self, '_legacy_test_epoch_end'):
+            self._legacy_test_epoch_end(self._test_outputs)
+
+
+class EvalLearner(_EpochEndCompat, pl.LightningModule):
     def __init__(self, cfg):
         super().__init__()
         self.cfg = cfg
@@ -59,7 +84,7 @@ class EvalLearner(pl.LightningModule):
         self.log('val_loss', loss)
         return {'loss': loss, 'pred': output, 'target': label}
 
-    def validation_epoch_end(self, outputs):
+    def _legacy_validation_epoch_end(self, outputs):
         top1_acc = 0.
         top5_acc = 0.
         loss_epoch = 0.
@@ -97,7 +122,7 @@ class EvalLearner(pl.LightningModule):
         output, label = self.forward(batch)
         return {'pred': output.detach(), 'target': label}
 
-    def test_epoch_end(self, outputs):
+    def _legacy_test_epoch_end(self, outputs):
         pred = torch.cat([o['pred'] for o in outputs]).float()
         target = torch.cat([o['target'] for o in outputs])
         n_classes = self.cfg.model_args.num_classes
@@ -125,7 +150,7 @@ class EvalLearner(pl.LightningModule):
         return [optimizer], [lr_scheduler]
 
 
-class HyperEvalLearner(pl.LightningModule):
+class HyperEvalLearner(_EpochEndCompat, pl.LightningModule):
     def __init__(self, cfg):
         super().__init__()
         self.cfg = cfg
@@ -163,7 +188,7 @@ class HyperEvalLearner(pl.LightningModule):
         self.log('val_loss', loss, sync_dist=True)
         return {'loss': loss, 'pred': output, 'target': label}
 
-    def validation_epoch_end(self, outputs):
+    def _legacy_validation_epoch_end(self, outputs):
         top1_acc = 0.
         top5_acc = 0.
         loss_epoch = 0.

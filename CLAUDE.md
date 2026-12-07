@@ -337,4 +337,37 @@ Un epoch de pré-entraînement ≈ 8 s sur CPU (M4).
   10 % et 1 %. F1 macro nettement sous l'accuracy : les petites classes sont mal
   reconnues. Test de fumée de `eval_tcga_subtype.yaml` (checkpoint 30 epochs de la
   phase 2, 10 epochs de sonde linéaire) : val 73,8 % — sert seulement à vérifier la config.
+- 2026-12-05 — **Expériences principales (phase 5)**, `tools/run_tcga_grid.py` (CPU, 200 epochs,
+  1 pré-entraînement par modèle) ; tableaux `results/tcga_main_2026-12-05.md`,
+  `results/tcga-subtype_main_2026-12-05.md`. Accuracy test (%) :
+
+  | | linéaire 100 % | fine-tuning 100 % | semi 10 % | semi 1 % (3 graines) |
+  |---|---|---|---|---|
+  | **cancer_type** HYSP (échelle 0,05) | 95,86 | 97,59 | 94,05 | 82,66 ± 1,08 |
+  | euclidien (cosinus seul) | 95,63 | 97,74 | 94,28 | 83,23 ± 1,78 |
+  | HYSP sans correction | 91,11 | — | — | 68,45 ± 2,49 |
+  | MLP de zéro / rég. log. | — / 98,19 | 97,74 / — | 95,63 / 95,78 | 84,81 / 86,40 |
+  | **subtype** HYSP | 81,42 | 85,03 | 68,18 | 47,19 ± 4,84 |
+  | euclidien | 81,42 | 85,70 | 69,65 | 48,57 ± 4,89 |
+  | HYSP sans correction | 70,72 | — | — | 44,79 ± 3,62 |
+  | MLP de zéro / rég. log. | — / 86,10 | 86,36 / — | 74,73 / 74,47 | 52,45 / 55,61 |
+
+  **Résultat négatif, à présenter tel quel** : (1) la correction compte (sans elle −5 à
+  −14 points) ; (2) hyperbolique ≈ euclidien (écarts dans le bruit) ; (3) le pré-entraînement
+  ne bat pas les baselines supervisées, surtout avec peu d'étiquettes, et la sonde linéaire
+  sur l'encodeur reste sous la régression logistique sur les gènes bruts. Pistes non
+  vérifiées : augmentations inadaptées (SCARF / masquage / bruit), gènes déjà presque
+  linéairement séparables, fine-tuning à 1 % (100 pas, `encoder_lr` 0,01), hyper-paramètres
+  non réglés, une seule graine de pré-entraînement.
+  Sans correction, le modèle sort quand même de la saturation vers l'epoch 100 (la
+  décroissance des poids réduit la norme 19 → 3) mais garde une perte élevée (9,8) ;
+  le run court de la phase 2 (30 epochs) ne pouvait pas le montrer.
+- 2026-12-05 — **Incertitude (rayon)** (`tools/analyze_tcga.py`, `results/tcga_uncertainty_2026-12-05.md`,
+  figures dans `results/figures/`) : le rayon ne prédit presque pas les erreurs de la sonde
+  linéaire (AUROC 0,52–0,53 ; softmax 0,81–0,92). Par classe, LGG (cerveau) et LIHC (foie),
+  tissus très distincts, ont l'incertitude la plus basse ; BRCA (5 sous-types) la plus
+  haute — hypothèse : l'incertitude reflète l'hétérogénéité de la classe. Le contrôle
+  euclidien donne une AUROC similaire : le rayon n'apporte rien de spécifique ici.
+  t-SNE : les gènes bruts sont déjà bien séparés ; HYSP et euclidien similaires.
+  macOS : t-SNE + torch plantait (exit 139, OpenMP) → le script force 1 thread.
 

@@ -18,13 +18,15 @@ import pandas as pd
 
 
 def method_name(path, res, explicit):
-    if explicit:
-        return explicit
+    """Baselines: explicit name or 'method' field. Pre-trained runs: <explicit or hysp>_<protocol>
+    (protocol 'supervised' with pre-trained weights = full fine-tuning -> 'finetune')."""
     if res.get('method'):
-        return res['method']
+        return explicit or res['method']
     weights = str(res.get('pretrained_weights', 'None'))
     proto = res.get('protocol', '?')
-    return f"mlp_{proto}_scratch" if weights in ('None', '') else f"hysp_{proto}"
+    if weights in ('None', ''):
+        return explicit or f"mlp_{proto}_scratch"
+    return f"{explicit or 'hysp'}_{'finetune' if proto == 'supervised' else proto}"
 
 
 def main():

@@ -62,16 +62,19 @@ def main():
 
     g = df.groupby(['method', 'label_pct'], sort=False)
     summary = g.agg(runs=('test_top1', 'size'), train_samples=('train_samples', 'first'),
+                    val_mean=('val_top1', 'mean'),
                     acc_mean=('test_top1', 'mean'), acc_std=('test_top1', 'std'),
                     f1_mean=('test_macro_f1', 'mean'), f1_std=('test_macro_f1', 'std')).reset_index()
 
     def fmt(m, s, d):
         return f"{m:.{d}f}" if pd.isna(s) else f"{m:.{d}f} ± {s:.{d}f}"
 
-    lines = ['| Méthode | % étiquettes | échantillons | exécutions | accuracy test (%) | F1 macro test |',
-             '|---|---|---|---|---|---|']
+    # val = best validation accuracy (used to choose between variants) ; test = reported once
+    lines = ['| Méthode | % étiquettes | échantillons | exécutions | accuracy val (%) | accuracy test (%) | F1 macro test |',
+             '|---|---|---|---|---|---|---|']
     for _, r in summary.iterrows():
-        lines.append(f"| {r.method} | {r.label_pct:g} | {r.train_samples} | {r.runs} | "
+        val = '—' if pd.isna(r.val_mean) else f'{r.val_mean:.2f}'
+        lines.append(f"| {r.method} | {r.label_pct:g} | {r.train_samples} | {r.runs} | {val} | "
                      f"{fmt(r.acc_mean, r.acc_std, 2)} | {fmt(r.f1_mean, r.f1_std, 4)} |")
     out.with_suffix('.md').write_text('\n'.join(lines) + '\n')
     print(df.drop(columns='source').to_string(index=False))

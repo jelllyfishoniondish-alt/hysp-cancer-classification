@@ -65,7 +65,7 @@ propre compte).
 
 | Expérience | Article | Nous |
 |---|---|---|
-| NTU-60 xview, linéaire, joint | 82.6 | – |
+| NTU-60 xview, linéaire, joint | 82.6 | 65.8 (100 epochs, 16-mixed, 1 V100 ; voir experiments/repro) |
 | NTU-60 xsub, linéaire, joint | 78.2 | – |
 | Cancer | – | – |
 

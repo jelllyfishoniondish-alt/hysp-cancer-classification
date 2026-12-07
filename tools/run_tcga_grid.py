@@ -9,7 +9,10 @@ Evaluations (config/cancer/eval/eval_tcga[_subtype].yaml), for each model and ta
     semi10     encoder fine-tuned with 10 % of the labels (seed 0)
     semi1_sK   encoder fine-tuned with 1 % of the labels (seeds 0, 1, 2)
     finetune   encoder fine-tuned with 100 % of the labels (protocol supervised + pre-trained weights)
-    (nofix: linear and semi1 only)
+    lin10, lin1_sK  frozen encoder with 10 % / 1 % of the labels (phase 6)
+    (nofix: linear and semi1 only ; phase-6 variants hysp_*: linear, lin1, semi1)
+Phase-6 models (one change each w.r.t. hysp): hysp_auglight, hysp_noscarf, hysp_scarf06 (augmentations),
+hysp_scale01 (hyper_scale 0.1)
 Derived configs go to <root>/grid_configs/, logs next to them. Finished runs are skipped
 (epoch-<N>.ckpt for pre-training, test_results.json for evaluations): safe to re-run.
 
@@ -32,11 +35,26 @@ ROOT = Path('checkpoints/hysp/tcga')
 PRETEXT = 'config/cancer/pretext/pretext_tcga.yaml'
 TASKS = {'cancer_type': 'config/cancer/eval/eval_tcga.yaml',
          'subtype': 'config/cancer/eval/eval_tcga_subtype.yaml'}
-MODELS = {'hysp': {}, 'euclid': {'hyper': False}, 'nofix': {'model_args': {'hyper_scale': None}}}
+def _aug(scarf, mask, noise):
+    a = {'scarf_prob': scarf, 'mask_prob': mask, 'noise_std': noise}
+    return {'train_feeder_args': dict(a), 'val_feeder_args': dict(a)}
+
+
+MODELS = {'hysp': {}, 'euclid': {'hyper': False}, 'nofix': {'model_args': {'hyper_scale': None}},
+          # phase 6 (improvements), each differs from hysp in one setting only
+          'hysp_auglight': _aug(0.1, 0.1, 0.05),     # milder augmentations (default 0.2 / 0.2 / 0.1)
+          'hysp_noscarf': _aug(0.0, 0.2, 0.1),       # no SCARF (values from other, often other-cancer, samples)
+          'hysp_scarf06': _aug(0.6, 0.0, 0.0),       # SCARF only, corruption rate 0.6
+          'hysp_scale01': {'model_args': {'hyper_scale': 0.1}}}   # points further from the centre
 PROTOCOLS = {'linear': ('linear', None, 0), 'semi10': ('semi', 0.1, 0),
+             # frozen encoder with few labels (phase 6)
+             'lin10': ('linear', 0.1, 0),
+             'lin1_s0': ('linear', 0.01, 0), 'lin1_s1': ('linear', 0.01, 1), 'lin1_s2': ('linear', 0.01, 2),
              'semi1_s0': ('semi', 0.01, 0), 'semi1_s1': ('semi', 0.01, 1), 'semi1_s2': ('semi', 0.01, 2),
              'finetune': ('supervised', None, 0)}
-REDUCED = {'nofix': ['linear', 'semi1_s0', 'semi1_s1', 'semi1_s2']}
+_SEMI1, _LIN1 = ['semi1_s0', 'semi1_s1', 'semi1_s2'], ['lin1_s0', 'lin1_s1', 'lin1_s2']
+REDUCED = {'nofix': ['linear'] + _SEMI1,
+           **{m: ['linear'] + _LIN1 + _SEMI1 for m in MODELS if m.startswith('hysp_')}}
 
 
 def run_name(protocol, fraction, seed):
@@ -75,6 +93,8 @@ def jobs_eval(args):
         for task in args.tasks:
             base = yaml.safe_load(open(TASKS[task]))
             for pname in REDUCED.get(m, PROTOCOLS):
+                if args.protocols and pname not in args.protocols:
+                    continue
                 protocol, frac, seed = PROTOCOLS[pname]
                 cfg = copy.deepcopy(base)
                 cfg.update(work_dir=str(ROOT / m / task), weights=str(weights), protocol=protocol,
@@ -109,6 +129,8 @@ def main():
     p.add_argument('--stage', choices=['pretrain', 'eval', 'all'], required=True)
     p.add_argument('--models', nargs='+', default=list(MODELS), choices=list(MODELS))
     p.add_argument('--tasks', nargs='+', default=list(TASKS), choices=list(TASKS))
+    p.add_argument('--protocols', nargs='+', default=None, choices=list(PROTOCOLS),
+                   help='only these evaluations (default: all planned for each model)')
     p.add_argument('--accelerator', default='gpu', choices=['gpu', 'cpu'])
     p.add_argument('--jobs', type=int, default=1, help='runs in parallel')
     p.add_argument('--threads', type=int, default=3, help='CPU threads per run')

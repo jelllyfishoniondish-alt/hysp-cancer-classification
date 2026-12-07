@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytorch_lightning as pl
 from pytorch_lightning.callbacks import ModelCheckpoint
-from pytorch_lightning.loggers import WandbLogger
+from pytorch_lightning.loggers import CSVLogger, WandbLogger
 from torch.utils.data import DataLoader
 
 from src.feeder.ntu_feeder import Feeder_single
@@ -116,11 +116,12 @@ if __name__ == '__main__':
         sync_batchnorm=multi_device,
         strategy="ddp_find_unused_parameters_false" if multi_device else None,
         num_nodes=1,
-        logger=wandb_logger,
+        # without wandb, metrics go to <work_dir>/logs/version_*/metrics.csv
+        logger=wandb_logger if wandb_logger is not None else CSVLogger(save_dir=str(cfg.work_dir), name='logs'),
         callbacks=[checkpoint_callback],
         check_val_every_n_epoch=cfg.eval_interval,
         precision=cfg.precision,
-        detect_anomaly=True
+        detect_anomaly=getattr(cfg, 'detect_anomaly', True)    # False: faster, but no NaN tracing
     )
 
     # start training (the best epoch is chosen on test_loader = the validation split for TCGA)

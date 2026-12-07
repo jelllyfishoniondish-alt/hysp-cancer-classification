@@ -15,13 +15,14 @@ class HYSP(nn.Module):
             projection_hidden_size=[1024, 1024], predictor_hidden_size=[1024, 1024],
             num_classes=60, moving_average_decay=0.999,
             dropout=0.5, graph_args={'layout': 'ntu-rgb+d', 'strategy': 'spatial'},
-            edge_importance_weighting=True, hyper=True, hyper_c=1., mlp_hidden_dims=(2048,), **kwargs):
+            edge_importance_weighting=True, hyper=True, hyper_c=1., mlp_hidden_dims=(2048,),
+            hyper_clip_r=None, hyper_scale=None, **kwargs):
         super().__init__()
 
         self.pretrain = pretrain
         self.hyper = hyper
         print("Hyperbolic setting:", hyper)
-        self.loss = PositiveOnlyLoss(hyper, hyper_c)
+        self.loss = PositiveOnlyLoss(hyper, hyper_c, clip_r=hyper_clip_r, scale=hyper_scale)
 
         if encoder == 'stgcn':
             self.online_encoder = STGCN(in_channels=in_channels, hidden_channels=hidden_channels,

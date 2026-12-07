@@ -7,6 +7,23 @@ from torch.cuda.amp import autocast
 import torch
 
 
+def rescale_before_expmap(x, clip_r=None, scale=None):
+    """Shrink Euclidean embeddings before expmap0 to avoid saturating the Poincaré ball.
+
+    Without it, embeddings with norm > ~6 are all mapped to the border of the ball (1 - |x| = 1e-5
+    after `project`), where the Poincaré distance is constant and its gradient is zero.
+      scale:  x <- scale * x                     (keeps the relative norms, hence the radii order)
+      clip_r: x <- min(1, clip_r / |x|) * x      (feature clipping, Guo et al., CVPR 2022)
+    Both None: unchanged (original HYSP behaviour).
+    """
+    if scale is not None:
+        x = x * scale
+    if clip_r is not None:
+        norm = x.norm(dim=-1, keepdim=True).clamp_min(1e-15)
+        x = x * torch.clamp(clip_r / norm, max=1.0)
+    return x
+
+
 class HyperMapper(object):
     """A class to map between euclidean and hyperbolic space and compute distances."""
 

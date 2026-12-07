@@ -1,4 +1,4 @@
-from src.net.utils.hyperbolic import MobiusLinear, HyperMapper
+from src.net.utils.hyperbolic import MobiusLinear, HyperMapper, rescale_before_expmap
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -68,10 +68,14 @@ class HyperMetrics(object):
 
     Args:
         c (float, optional): Hyperbolic curvature. Defaults to 1.0
+        clip_r, scale (float, optional): same shrinking as the loss before expmap0
+            (see `rescale_before_expmap`), so that the radii logged are the ones the loss sees.
     """
-    def __init__(self, c=1.) -> None:
+    def __init__(self, c=1., clip_r=None, scale=None) -> None:
         self.c = c
         self.mapper = HyperMapper(c=self.c)
+        self.clip_r = clip_r
+        self.scale = scale
 
     def compute(self, x, y):
         metrics = {}
@@ -80,15 +84,21 @@ class HyperMetrics(object):
         metrics['mse'] = F.mse_loss(x, y)
         metrics['cosine_dist'] = self.mapper.cosine_distance(x, y)
 
+        # Euclidean norm before the mapping (saturation diagnostics)
+        metrics['norm_x'] = torch.linalg.norm(x.detach().float(), dim=-1)
+
         # Project embeddings to hyperbolic space
-        x_h = self.mapper.expmap(x)
-        y_h = self.mapper.expmap(y)
+        x_h = self.mapper.expmap(rescale_before_expmap(x, self.clip_r, self.scale))
+        y_h = self.mapper.expmap(rescale_before_expmap(y, self.clip_r, self.scale))
 
         # Radii in hyperbolic space
         radius_x = torch.linalg.norm(x_h, dim=-1)
         radius_y = torch.linalg.norm(y_h, dim=-1)
         metrics['radius_x'] = radius_x
         metrics['radius_y'] = radius_y
+        # spread of the radii (0 = no self-paced signal) and share of points stuck on the border
+        metrics['radius_std'] = radius_x.std().expand(1)
+        metrics['boundary_frac'] = (1 - radius_x < 1e-4).double()
 
         # Angle between embeddings
         x_norm_e = x_h / radius_x.reshape(-1, 1)

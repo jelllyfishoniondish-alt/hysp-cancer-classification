@@ -208,3 +208,7 @@ results/**/*.log
 .env
 .ipynb_checkpoints/
 .DS_Store
+data/action_dataset/
+*.npy
+logs/
+checkpoints/

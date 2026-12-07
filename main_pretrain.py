@@ -97,7 +97,7 @@ if __name__ == '__main__':
         log_every_n_steps=cfg.log_interval,
         accumulate_grad_batches=1,
         sync_batchnorm=multi_device,
-        strategy="ddp_find_unused_parameters_false" if multi_device else None,
+        strategy="ddp_find_unused_parameters_false" if multi_device else "auto",
         num_nodes=1,
         # without wandb, metrics go to <work_dir>/logs/version_*/metrics.csv
         logger=wandb_logger if wandb_logger is not None else CSVLogger(save_dir=str(cfg.work_dir), name='logs'),

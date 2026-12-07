@@ -114,7 +114,7 @@ if __name__ == '__main__':
         max_epochs=cfg.num_epoch,
         accumulate_grad_batches=num_devices,
         sync_batchnorm=multi_device,
-        strategy="ddp_find_unused_parameters_false" if multi_device else None,
+        strategy="ddp_find_unused_parameters_false" if multi_device else "auto",
         num_nodes=1,
         # without wandb, metrics go to <work_dir>/logs/version_*/metrics.csv
         logger=wandb_logger if wandb_logger is not None else CSVLogger(save_dir=str(cfg.work_dir), name='logs'),

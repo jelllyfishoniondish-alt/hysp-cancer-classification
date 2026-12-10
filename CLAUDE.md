@@ -359,9 +359,12 @@ Un epoch de pré-entraînement ≈ 8 s sur CPU (M4).
   vérifiées : augmentations inadaptées (SCARF / masquage / bruit), gènes déjà presque
   linéairement séparables, fine-tuning à 1 % (100 pas, `encoder_lr` 0,01), hyper-paramètres
   non réglés, une seule graine de pré-entraînement.
-  Sans correction, le modèle sort quand même de la saturation vers l'epoch 100 (la
-  décroissance des poids réduit la norme 19 → 3) mais garde une perte élevée (9,8) ;
-  le run court de la phase 2 (30 epochs) ne pouvait pas le montrer.
+  Sans correction, le modèle sort quand même de la saturation vers l'epoch 88 : la norme
+  moyenne baisse lentement (même trajectoire que l'euclidien, ~19 → ~15), les vecteurs les
+  plus courts finissent par quitter la zone saturée, le gradient de Poincaré redevient non nul
+  et la norme s'effondre alors à ~3 ; la perte reste élevée (~10). Courbes :
+  `results/figures/report/fig_pretrain.png` (`tools/make_report_figures.py`).
+  Le run court de la phase 2 (30 epochs) ne pouvait pas le montrer.
 - 2026-12-05 — **Incertitude (rayon)** (`tools/analyze_tcga.py`, `results/tcga_uncertainty_2026-12-05.md`,
   figures dans `results/figures/`) : le rayon ne prédit presque pas les erreurs de la sonde
   linéaire (AUROC 0,52–0,53 ; softmax 0,81–0,92). Par classe, LGG (cerveau) et LIHC (foie),
@@ -399,4 +402,12 @@ Un epoch de pré-entraînement ≈ 8 s sur CPU (M4).
   Config de référence inchangée (`hyper_scale` 0,05, augmentations 0,2 / 0,2 / 0,1).
   Pratique : un capot fermé a mis le Mac en veille (« Thermal Emergency Sleep ») pendant
   4 pré-entraînements → garder le capot ouvert et sur secteur pour les longs calculs.
+- 2026-12-10 — **Analyses pour le rapport (sans réentraînement)**, à partir des checkpoints
+  existants : `tools/audit_saturation.py` → `results/tcga_saturation_audit_2026-12-10.{json,csv}`
+  (normes, paires écrêtées, gradients radial / tangentiel) ; `tools/analyze_report_cd.py` →
+  `results/tcga_report_analyses_2026-12-10.{json,md}` (différences appariées à 1 %, détection
+  d'erreurs par le rayon, hiérarchie, k-NN, silhouette, corrélation gradient / rayon) ;
+  `tools/make_report_figures.py` → `results/figures/report/fig_*.png` (figures du rapport).
+  Constat clé : le gradient nul sans correction vient de l'écrêtage de l'argument de `artanh`
+  (1 − 1e-7) dans geoopt, pas seulement de la projection (1 − 1e-5).
 

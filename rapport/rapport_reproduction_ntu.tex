@@ -1,0 +1,436 @@
+% Rapport -- Projet Apprentissage Profond (groupe 10)
+% Partie : reproduction de HYSP sur NTU-60 (CHEN Yumeng)
+% Compilation : pdflatex rapport_reproduction_ntu.tex (deux passes)
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black}
+
+\newcommand{\code}[1]{\texttt{#1}}
+
+\title{Projet d'Apprentissage Profond -- Groupe 10\\[4pt]
+\large Reproduction de HYSP sur NTU-60 (cross-view, flux \emph{joint}, protocole linéaire)}
+\author{CHEN Yumeng \and DONG Yujing\\[2pt]
+\small M2 Informatique et Systèmes, Université d'Évry -- Université Paris-Saclay\\
+\small Encadrant : M.~Hamidi \quad Responsable du cours : D.~Fourer}
+\date{Décembre 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Cette partie du rapport présente la reproduction de la méthode HYSP
+(\emph{HYperbolic Self-Paced learning}, ICLR 2023)~\cite{hysp} sur le jeu de
+données de squelettes NTU-60, dans le cadre cross-view (xview), avec le flux
+\emph{joint} seul et le protocole d'évaluation linéaire. Avec un seul GPU V100,
+nous avons pré-entraîné le modèle pendant 100 époques (contre 600 dans
+l'article), en précision mixte. La sonde linéaire atteint
+\textbf{65,8\,\%} de précision top-1 (top-5 : 93,1\,\%), contre 82,6\,\%
+dans l'article. Le code fonctionne de bout en bout ; l'écart de
+17~points s'explique en grande partie par un budget de calcul réduit, que nous
+analysons en section~\ref{sec:ecart}.
+\end{abstract}
+
+% =====================================================================
+\section{Objectif de cette partie}
+
+Le sujet demande d'abord de faire fonctionner le code fourni et de reproduire un
+résultat de l'article, avant de l'adapter au jeu de données TCGA. Le travail a été
+réparti en deux lignes : CHEN Yumeng s'est chargée de la reproduction sur NTU-60,
+DONG Yujing de l'adaptation à TCGA. Les enseignants nous ont indiqué que la
+reproduction devait surtout montrer que le code tourne ; nous avons donc choisi une
+seule configuration, la plus documentée de l'article, qui sert aussi à toutes ses
+ablations :
+
+\begin{center}
+NTU-60, cross-view, flux \emph{joint}, protocole linéaire --- \textbf{82,6\,\%} top-1 dans l'article.
+\end{center}
+
+% =====================================================================
+\section{Méthode et principes théoriques}
+
+\subsection{Cadre auto-supervisé : BYOL}
+
+HYSP part de SkeletonCLR et le transforme en une architecture de type
+BYOL~\cite{byol} : seules des paires positives sont utilisées, sans négatifs ni
+banque de mémoire. Une séquence de squelettes $x$ donne deux vues augmentées.
+\begin{itemize}[nosep]
+  \item La branche \emph{online} applique un encodeur $f$ (ST-GCN~\cite{stgcn},
+  sortie de dimension 1024), un projecteur $g$ et un prédicteur $q$
+  (MLP Linear--BN--ReLU--Linear, 1024 dimensions).
+  \item La branche \emph{cible} applique $\hat f$ et $\hat g$, dont les poids sont
+  une moyenne mobile exponentielle de ceux de la branche online
+  ($\tau = 0{,}999$), avec arrêt du gradient.
+\end{itemize}
+Les deux branches reçoivent des augmentations différentes : augmentations
+\og normales\fg{} (cisaillement, recadrage) pour la cible, augmentations
+\og extrêmes\fg{} (rotation, retournements spatial et temporel, masquage d'axe,
+bruit et flou gaussiens, etc.) pour la branche online.
+
+\subsection{Projection dans la boule de Poincaré}
+
+Les sorties $z$ du prédicteur (online) et du projecteur (cible) sont envoyées
+dans la boule de Poincaré $\mathbb{D}^n_c$ de courbure $-c$ ($c=1$) par
+l'application exponentielle en l'origine :
+\begin{equation}
+  \mathrm{Exp}_0^c(z) = \tanh\!\big(\sqrt{c}\,\lVert z\rVert\big)\,
+  \frac{z}{\sqrt{c}\,\lVert z\rVert}.
+\end{equation}
+On obtient $h$ (online) et $\hat h$ (cible), de norme strictement inférieure à 1.
+La perte est la distance de Poincaré :
+\begin{equation}
+  \mathcal{L}_{\text{poin}}(h,\hat h) =
+  \operatorname{arcosh}\!\left(1 + 2\,
+  \frac{\lVert h - \hat h\rVert^2}{(1-\lVert h\rVert^2)(1-\lVert\hat h\rVert^2)}\right).
+\end{equation}
+
+\subsection{Apprentissage auto-cadencé par le rayon}
+
+L'idée centrale de HYSP est d'utiliser le rayon d'un embedding comme mesure de
+confiance, sans étiquette : l'incertitude d'une cible est $u = 1 - \lVert\hat h\rVert$.
+Le gradient de la distance de Poincaré grandit quand $\hat h$ s'approche du bord
+de la boule : les cibles \og certaines\fg{} (rayon grand) poussent davantage la
+branche online que les cibles incertaines. L'apprentissage se cadence donc
+lui-même, comme en \emph{self-paced learning}, mais sans seuil ni pondération
+manuelle. Les auteurs montrent aussi que les négatifs sont mal définis dans ce
+cadre (on ne peut pas \og repousser\fg{} une incertitude) : avec négatifs, le
+score tombe de 82,6 à 69,7\,\%.
+
+\subsection{Curriculum euclidien \texorpdfstring{$\to$}{->} hyperbolique}
+
+Au début de l'entraînement, les embeddings sont proches du bord de la boule et
+les gradients de $\mathcal{L}_{\text{poin}}$ deviennent instables. HYSP commence
+donc avec une perte cosinus euclidienne et passe progressivement à la perte
+hyperbolique :
+\begin{equation}
+  \mathcal{L} = \lambda(e)\,\mathcal{L}_{\text{poin}} + \big(1-\lambda(e)\big)\,\mathcal{L}_{\cos},
+  \qquad
+  \lambda(e) = \begin{cases}
+    0 & e < e_1\\
+    \dfrac{e-e_1}{e_2-e_1} & e_1 \le e < e_2\\
+    1 & e \ge e_2
+  \end{cases}
+\end{equation}
+avec $e_1 = 50$ et $e_2 = 100$ dans l'article (sur 600 époques). L'optimiseur
+est un SGD riemannien (bibliothèque \code{geoopt}).
+
+\subsection{Évaluation linéaire}
+
+Après le pré-entraînement, on garde seulement l'encodeur online $f$, on le gèle,
+et on entraîne une couche linéaire sur les étiquettes des 60 classes d'actions.
+La précision top-1 sur l'ensemble de test mesure la qualité des représentations.
+
+% =====================================================================
+\section{Protocole expérimental}
+
+\paragraph{Données.} Nous avons utilisé les données déjà prétraitées fournies par
+les auteurs (\code{ntu60\_frame50/xview}) : séquences de 25 articulations en 3D,
+ramenées à 50 images, avec 37\,646 séquences d'entraînement et 18\,932 de test
+(découpage par caméra). Seule la partie xview a été téléchargée.
+
+\paragraph{Matériel.} Un GPU NVIDIA V100S (32~Go) obtenu via l'environnement
+MyDocker de l'université, au lieu des 8~GPU de la configuration d'origine
+(environ 8~h sur 4~A100 selon l'article).
+
+\paragraph{Configuration.} Le tableau~\ref{tab:config} compare notre
+configuration à celle de l'article. Nous avons gardé le rapport entre les
+différentes phases : le curriculum et la baisse du taux d'apprentissage sont
+divisés par 6, comme le nombre d'époques.
+
+\begin{table}[H]
+\centering
+\caption{Configuration de pré-entraînement : article et reproduction.}
+\label{tab:config}
+\begin{tabular}{lll}
+\toprule
+Paramètre & Article / code d'origine & Notre reproduction \\
+\midrule
+Époques de pré-entraînement & 600 & \textbf{100} \\
+Curriculum $e_1 \to e_2$ & 50 $\to$ 100 & 25 $\to$ 50 \\
+Baisse du taux d'apprentissage & époque 400 & époque 67 \\
+GPU & 8 & 1 (V100S 32~Go) \\
+Taille de lot & 512 & \textbf{128} \\
+Taux d'apprentissage initial & 0,2 & 0,05 (règle linéaire) \\
+Précision numérique & float32 & \textbf{float16 mixte} \\
+Optimiseur & SGD riemannien, wd $10^{-4}$ & identique \\
+Encodeur, têtes, EMA, augmentations & ST-GCN, 1024, 0,999 & identiques \\
+Graine & --- & 123 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+L'évaluation linéaire (\code{eval\_xview\_100ep.yaml}) reprend les réglages du
+fichier \code{eval\_xview.yaml} du dépôt d'origine, avec seulement le checkpoint
+changé : 100 époques, SGD, taux d'apprentissage 1,0 divisé par 10 aux époques 60 et
+80, lot de 256, précision 16 bits, encodeur gelé.
+
+% =====================================================================
+\section{Travail réalisé}
+
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{Lecture de l'article et du code.} Notes sur la méthode, les
+  hyperparamètres de l'annexe et les écarts entre le README et l'arborescence réelle
+  du dépôt (chemins \code{code/tools} au lieu de \code{tools}, dossier
+  \code{pretext/} manquant dans la commande multi-GPU).
+  \item \textbf{Test d'intégration sur Mac (CPU).} Avant d'avoir un GPU, nous avons
+  fait tourner toute la chaîne sur 8~séquences : pré-entraînement HYSP sur
+  3~époques, puis sonde linéaire et fine-tuning sur le même checkpoint. Cela
+  a validé le code, les données et les dépendances.
+  \item \textbf{Mise en place de l'environnement GPU.} Installation d'une version
+  de PyTorch compatible avec le V100, des dépendances (\code{geoopt},
+  \code{pytorch-lightning}, etc.) et téléchargement ciblé de la partie xview.
+  \item \textbf{Mesure du temps et choix du budget.} Une époque prend environ
+  7,3~min en float32 (24~h pour 200 époques) et 3,2~min en float16 mixte. Nous avons choisi 100 époques en
+  précision mixte pour terminer en une demi-journée, en surveillant l'apparition de
+  NaN dans la partie hyperbolique.
+  \item \textbf{Pré-entraînement} : 100 époques en 6~h~40 environ, sans aucun NaN.
+  \item \textbf{Évaluation linéaire} du checkpoint de l'époque 100.
+  \item \textbf{Automatisation et traçabilité.} Un script
+  \code{scripts/repro\_ntu.sh} regroupe toutes les étapes
+  (\code{setup}, \code{smoke}, \code{pretrain}, \code{resume}, \code{eval},
+  \code{status}) ; les courbes sont exportées en CSV dans \code{results/} ; le
+  journal \code{experiments/repro/README.md} décrit chaque lancement. Les
+  checkpoints (pré-entraînement et sonde linéaire) sont conservés pour la démonstration.
+\end{enumerate}
+
+% =====================================================================
+\section{Résultats}
+
+\begin{table}[H]
+\centering
+\caption{NTU-60 xview, flux \emph{joint}, protocole linéaire.}
+\label{tab:res}
+\begin{tabular}{lcc}
+\toprule
+ & Top-1 (\%) & Top-5 (\%) \\
+\midrule
+Article HYSP (600 époques, 8 GPU) & 82,6 & --- \\
+Article, ablation sans curriculum & 73,9 & --- \\
+Article, ablation sans hyperbolique & 76,9 & --- \\
+\midrule
+Notre reproduction, meilleure époque (80) & \textbf{65,77} & 93,10 \\
+Notre reproduction, dernière époque (100) & 65,69 & 93,14 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La figure~\ref{fig:lin} montre la précision de la sonde linéaire au cours de
+l'entraînement. Elle dépasse 54\,\% dès la 5\textsuperscript{e} époque, puis se
+stabilise autour de 65,5\,\% après la baisse du taux d'apprentissage à l'époque 60.
+Les meilleure et dernière époques ne diffèrent que de 0,08~point : le résultat ne
+dépend pas du choix de l'époque.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.85\linewidth, height=6cm,
+  xlabel={Époque de l'évaluation linéaire}, ylabel={Précision (\%)},
+  xmin=0, xmax=101, ymin=50, ymax=100,
+  grid=major, grid style={gray!25},
+  legend style={at={(0.5,-0.22)},anchor=north,legend columns=3,draw=none,/tikz/every even column/.append style={column sep=8pt}}, legend cell align=left,
+  every axis plot/.append style={thick, mark size=1.6pt}]
+\addplot[blue!70!black, mark=*] coordinates {
+ (5,54.15) (10,58.15) (15,58.32) (20,59.23) (25,60.74) (30,60.87) (35,62.32)
+ (40,62.13) (45,63.53) (50,62.39) (55,64.45) (60,63.39) (65,65.46) (70,65.35)
+ (75,65.52) (80,65.77) (85,65.62) (90,65.54) (95,65.60) (100,65.69)};
+\addlegendentry{Top-1 (nous)}
+\addplot[orange!85!black, mark=square*] coordinates {
+ (5,87.49) (10,89.98) (15,90.55) (20,90.83) (25,90.71) (30,91.23) (35,92.14)
+ (40,91.43) (45,92.16) (50,92.29) (55,92.54) (60,92.17) (65,93.03) (70,92.97)
+ (75,93.10) (80,93.10) (85,93.07) (90,93.06) (95,93.10) (100,93.14)};
+\addlegendentry{Top-5 (nous)}
+\addplot[red!70!black, dashed, domain=0:101, mark=none] {82.6};
+\addlegendentry{Top-1 article (82,6)}
+\draw[gray, densely dotted] (axis cs:60,50) -- (axis cs:60,100);
+\draw[gray, densely dotted] (axis cs:80,50) -- (axis cs:80,100);
+\node[gray, font=\scriptsize, anchor=south west] at (axis cs:60.5,70) {lr $\div 10$};
+\node[gray, font=\scriptsize, anchor=south west] at (axis cs:80.5,70) {lr $\div 10$};
+\end{axis}
+\end{tikzpicture}
+\caption{Précision sur l'ensemble de test pendant l'évaluation linéaire
+(mesurée toutes les 5 époques).}
+\label{fig:lin}
+\end{figure}
+
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.85\linewidth, height=6cm,
+  xlabel={Époque de pré-entraînement (numérotée à partir de 0)}, ylabel={Perte (échelle log.)},
+  ymode=log, xmin=0, xmax=100, ymin=0.08, ymax=30,
+  grid=major, grid style={gray!25},
+  legend style={at={(0.5,-0.25)},anchor=north,legend columns=2,draw=none,/tikz/every even column/.append style={column sep=8pt}},
+  every axis plot/.append style={thick}]
+\fill[gray!12] (axis cs:25,0.08) rectangle (axis cs:49,30);
+\addplot[teal!70!black] coordinates {(0,0.591) (1,0.443) (2,0.376) (3,0.314) (4,0.276) (5,0.253) (6,0.239) (7,0.228) (8,0.22) (9,0.213) (10,0.204) (11,0.197) (12,0.19) (13,0.18) (14,0.171) (15,0.163) (16,0.156) (17,0.15) (18,0.144) (19,0.138) (20,0.133) (21,0.128) (22,0.125) (23,0.121) (24,0.117) (25,0.115) (26,0.135) (27,0.153) (28,0.197) (29,0.197) (30,0.182) (31,0.161) (32,0.182) (33,0.163) (34,0.134) (35,0.325) (36,0.443) (37,0.402) (38,0.351) (39,0.299) (40,0.251) (41,0.23) (42,0.212) (43,0.206) (44,0.212) (45,0.194) (46,0.168) (47,0.207) (48,0.188)};
+\addlegendentry{$\mathcal{L}_{\cos}$ (euclidienne)}
+\addplot[purple!70!black] coordinates {(25,16.8) (26,14.7) (27,11.1) (28,9.4) (29,8.6) (30,8.5) (31,8.6) (32,8.7) (33,8.9) (34,8.9) (35,9.8) (36,9.3) (37,8.6) (38,8.2) (39,7.9) (40,8.0) (41,8.0) (42,8.1) (43,8.2) (44,8.4) (45,8.6) (46,8.7) (47,8.9) (48,9.2) (49,10.4) (50,11.1) (51,11.1) (52,11.0) (53,10.9) (54,10.9) (55,10.9) (56,10.9) (57,10.9) (58,10.9) (59,10.9) (60,10.9) (61,10.9) (62,10.8) (63,10.7) (64,10.7) (65,10.6) (66,10.7) (67,10.6) (68,10.5) (69,10.5) (70,10.4) (71,10.4) (72,10.4) (73,10.3) (74,10.3) (75,10.2) (76,10.2) (77,10.2) (78,10.2) (79,10.1) (80,10.1) (81,10.1) (82,10.0) (83,10.0) (84,10.0) (85,9.9) (86,9.9) (87,9.9) (88,9.8) (89,9.8) (90,9.8) (91,9.7) (92,9.7) (93,9.6) (94,9.6) (95,9.6) (96,9.5) (97,9.5) (98,9.5) (99,9.4)};
+\addlegendentry{$\mathcal{L}_{\text{poin}}$ (hyperbolique)}
+\draw[gray, densely dotted] (axis cs:67,0.08) -- (axis cs:67,30);
+\node[gray, font=\scriptsize, anchor=north] at (axis cs:37,28) {curriculum};
+\node[gray, font=\scriptsize, anchor=south west] at (axis cs:67.5,0.09) {lr $\div 10$};
+\end{axis}
+\end{tikzpicture}
+\caption{Pertes de pré-entraînement par époque (CSV exporté dans \code{results/}). Zone grisée : transition
+$\lambda: 0 \to 1$. À partir de $\lambda = 1$, seule la perte hyperbolique est calculée.}
+\label{fig:pre}
+\end{figure}
+\paragraph{Comportement de la perte hyperbolique (figure~\ref{fig:pre}).}
+La perte de Poincaré vaut 16,8 à la première époque du curriculum (époque 25) : à
+ce moment, les embeddings sont proches du bord de la boule, ce qui est exactement la
+situation qui motive le curriculum dans l'article. Elle descend à 7,9 au milieu de
+la transition (époque 39), remonte à environ 11 quand $\lambda$ atteint 1
+(époques 49--50), puis diminue lentement jusqu'à 9,4 à la dernière époque. Elle
+baisse encore à la fin : un pré-entraînement plus long aurait probablement continué
+à améliorer les représentations. Pendant la transition, la perte cosinus remonte
+aussi brièvement (0,44 à l'époque 36), signe que le passage à la géométrie
+hyperbolique perturbe d'abord l'alignement des deux branches. Sur les squelettes, la perte ne reste donc
+pas bloquée à sa valeur de saturation. Ce point est intéressant pour la suite du
+projet : sur les données d'expression génique de TCGA, la même valeur de
+saturation est apparue et le modèle y est resté bloqué sans correction
+supplémentaire.
+
+% =====================================================================
+\section{Analyse de l'écart avec l'article}
+\label{sec:ecart}
+
+L'écart de 17~points vient surtout de nos choix de budget :
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{Six fois moins d'époques} (100 au lieu de 600). Avec un curriculum
+  compressé, la phase entièrement hyperbolique ne dure que 50~époques, contre 500
+  dans l'article. Or c'est elle qui apporte le gain propre à HYSP.
+  \item \textbf{Lot de 128 au lieu de 512}, imposé par la mémoire d'un seul GPU.
+  Nous avons réduit le taux d'apprentissage dans la même proportion, mais BYOL et la
+  normalisation par lots restent sensibles à la taille du lot.
+  \item \textbf{Précision mixte float16} au lieu de float32. Elle n'a produit aucun
+  NaN, mais elle peut réduire la précision des calculs près du bord de la boule, là
+  où le dénominateur $(1-\lVert h\rVert^2)$ devient très petit.
+  \item \textbf{Réglages de l'évaluation linéaire.} L'annexe~C de l'article
+  indique qu'un lot plus petit aide beaucoup en évaluation linéaire
+  (78,3\,\% avec 512 contre 82,6\,\% avec 32). Nous avons gardé le lot de 256 du
+  fichier de configuration d'origine, ce qui peut coûter plusieurs points.
+\end{enumerate}
+
+\paragraph{Remarque méthodologique.} Comme dans le code d'origine, l'ensemble de
+validation utilisé pour choisir la meilleure époque est l'ensemble de test de NTU.
+Ce choix est légèrement optimiste ; c'est pourquoi nous donnons aussi la dernière
+époque (65,69\,\%), qui est presque identique.
+
+% =====================================================================
+\section{Difficultés rencontrées et solutions}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{4.3cm}X}
+\toprule
+Difficulté & Solution \\
+\midrule
+Pas de GPU personnel ; la configuration d'origine demande 8 GPU &
+Demande aux enseignants, accès à un V100 via MyDocker ; test d'intégration sur CPU
+en attendant. \\
+Session MyDocker limitée (prolongation manuelle toutes les 2~h environ,
+arrêt automatique) &
+Budget de 100 époques pour terminer en une demi-journée ; checkpoints toutes les
+10~époques et commande \code{resume} pour reprendre ; export des modèles avant
+l'arrêt de la machine. \\
+Lot de 512 puis de 256 trop grand pour 32~Go en float32 &
+Lot de 128 avec taux d'apprentissage réduit selon la règle linéaire
+($0{,}2 \times 128/512$). \\
+Temps d'une époque en float32 (7,3~min) &
+Précision mixte (3,2~min par époque), avec surveillance des NaN pendant le
+curriculum. \\
+Le PyTorch de l'image MyDocker (NVIDIA 26.08) n'a pas de noyaux pour le V100
+(\code{sm\_70}) : \og no kernel image is available\fg{} &
+Environnement virtuel dédié avec PyTorch officiel 2.14.1 compilé pour CUDA 12.6. \\
+\code{pytorch-lightning} 2.6 refuse \code{strategy=None} &
+Remplacement par \code{"auto"} dans \code{main\_pretrain.py} et \code{main\_eval.py}. \\
+Code d'évaluation (\code{eval\_learners.py}) écrit pour Lightning 1.x &
+Couche de compatibilité pour l'API de Lightning 2.x. \\
+Données des auteurs très volumineuses (NTU-60, NTU-120, PKU-MMD) &
+Téléchargement ciblé de \code{ntu60\_frame50/xview} seulement. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% =====================================================================
+\section{Contributions personnelles (CHEN Yumeng)}
+
+\begin{itemize}[nosep]
+  \item Lecture de l'article, notes de synthèse et repérage des écarts entre le
+  README et le code.
+  \item Création du dépôt GitHub commun et organisation du travail.
+  \item Toute la ligne de reproduction NTU-60 : test d'intégration, environnement
+  GPU, corrections de compatibilité, choix du budget, pré-entraînement,
+  évaluation linéaire, analyse des résultats.
+  \item Script de reproduction en une commande, journal d'expériences et export
+  des courbes et des checkpoints pour la démonstration.
+\end{itemize}
+
+% =====================================================================
+\section{Utilisation de l'IA}
+
+Conformément aux consignes, nous précisons l'aide apportée par les modèles de
+langage :
+\begin{itemize}[nosep]
+  \item \textbf{Claude (Anthropic)} : aide à la lecture de l'article, à
+  l'organisation du dépôt et du plan de travail, à l'écriture du script de
+  reproduction et des fichiers de configuration raccourcis, au diagnostic des
+  incompatibilités de versions, au suivi des lancements sur le GPU et à la mise
+  en forme de ce rapport.
+  \item \textbf{Codex (OpenAI)} : exécution du test d'intégration sur CPU.
+\end{itemize}
+Les choix expérimentaux (budget de calcul, configuration retenue) ont été
+discutés et validés par nous, et tous les résultats donnés ici proviennent des
+journaux d'entraînement que nous avons conservés.
+
+% =====================================================================
+\section{Limites et perspectives}
+
+\begin{itemize}[nosep]
+  \item Le fine-tuning complet et l'évaluation semi-supervisée n'ont pas été
+  lancés sur NTU-60, faute de temps GPU.
+  \item Une évaluation linéaire avec un lot de 32 sur le même checkpoint
+  permettrait de mesurer directement l'effet du point~4 de la
+  section~\ref{sec:ecart}, sans refaire de pré-entraînement.
+  \item Un pré-entraînement plus long (200 époques avec le curriculum d'origine
+  50~$\to$~100) indiquerait quelle part de l'écart vient de la durée.
+\end{itemize}
+
+% =====================================================================
+\begin{thebibliography}{9}
+\bibitem{hysp}
+L.~Franco, P.~Mandica, B.~Munjal, F.~Galasso.
+\newblock Hyperbolic Self-paced Learning for Self-supervised Skeleton-based Action Representations.
+\newblock \emph{ICLR}, 2023. arXiv:2303.06242.
+Code : \url{https://github.com/paolomandica/HYSP}.
+
+\bibitem{byol}
+J.-B.~Grill \emph{et al.}
+\newblock Bootstrap Your Own Latent: A New Approach to Self-Supervised Learning.
+\newblock \emph{NeurIPS}, 2020.
+
+\bibitem{stgcn}
+S.~Yan, Y.~Xiong, D.~Lin.
+\newblock Spatial Temporal Graph Convolutional Networks for Skeleton-Based Action Recognition.
+\newblock \emph{AAAI}, 2018.
+\end{thebibliography}
+
+\end{document}

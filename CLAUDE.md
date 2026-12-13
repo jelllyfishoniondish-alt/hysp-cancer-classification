@@ -96,6 +96,9 @@ python main_eval.py --config config/ntu60/eval/eval_xview.yaml
   curriculum (`initial_hyper_epoch: 50` → `final_hyper_epoch: 100`) : viser
   150–200 époques, ou réduire les deux paramètres proportionnellement.
 - Démo de soutenance : pas d'entraînement en direct, charger un checkpoint.
+  `python tools/demo_tcga.py` charge la sonde linéaire HYSP sauvegardée (cancer_type, epoch 74),
+  prédit les 1 328 échantillons de test sur CPU en quelques secondes (95,86 %, 55 erreurs, identique à
+  `test_results.json`) et affiche quelques prédictions, dont 2 erreurs.
 - Coût de calcul : les auteurs entraînent ~8 h sur 4 A100, batch 512, 600 époques.
   Prévoir une version réduite (moins d'époques, sous-ensemble, batch plus petit)
   et demander des ressources aux enseignants si besoin.

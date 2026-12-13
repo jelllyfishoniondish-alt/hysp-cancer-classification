@@ -96,6 +96,9 @@ python main_eval.py --config config/ntu60/eval/eval_xview.yaml
   curriculum (`initial_hyper_epoch: 50` → `final_hyper_epoch: 100`) : viser
   150–200 époques, ou réduire les deux paramètres proportionnellement.
 - Démo de soutenance : pas d'entraînement en direct, charger un checkpoint.
+  `python tools/demo_tcga.py` charge la sonde linéaire HYSP sauvegardée (cancer_type, epoch 74),
+  prédit les 1 328 échantillons de test sur CPU en quelques secondes (95,86 %, 55 erreurs, identique à
+  `test_results.json`) et affiche quelques prédictions, dont 2 erreurs.
 - Coût de calcul : les auteurs entraînent ~8 h sur 4 A100, batch 512, 600 époques.
   Prévoir une version réduite (moins d'époques, sous-ensemble, batch plus petit)
   et demander des ressources aux enseignants si besoin.
@@ -359,9 +362,12 @@ Un epoch de pré-entraînement ≈ 8 s sur CPU (M4).
   vérifiées : augmentations inadaptées (SCARF / masquage / bruit), gènes déjà presque
   linéairement séparables, fine-tuning à 1 % (100 pas, `encoder_lr` 0,01), hyper-paramètres
   non réglés, une seule graine de pré-entraînement.
-  Sans correction, le modèle sort quand même de la saturation vers l'epoch 100 (la
-  décroissance des poids réduit la norme 19 → 3) mais garde une perte élevée (9,8) ;
-  le run court de la phase 2 (30 epochs) ne pouvait pas le montrer.
+  Sans correction, le modèle sort quand même de la saturation vers l'epoch 88 : la norme
+  moyenne baisse lentement (même trajectoire que l'euclidien, ~19 → ~15), les vecteurs les
+  plus courts finissent par quitter la zone saturée, le gradient de Poincaré redevient non nul
+  et la norme s'effondre alors à ~3 ; la perte reste élevée (~10). Courbes :
+  `results/figures/report/fig_pretrain.png` (`tools/make_report_figures.py`).
+  Le run court de la phase 2 (30 epochs) ne pouvait pas le montrer.
 - 2026-12-05 — **Incertitude (rayon)** (`tools/analyze_tcga.py`, `results/tcga_uncertainty_2026-12-05.md`,
   figures dans `results/figures/`) : le rayon ne prédit presque pas les erreurs de la sonde
   linéaire (AUROC 0,52–0,53 ; softmax 0,81–0,92). Par classe, LGG (cerveau) et LIHC (foie),
@@ -370,4 +376,41 @@ Un epoch de pré-entraînement ≈ 8 s sur CPU (M4).
   euclidien donne une AUROC similaire : le rayon n'apporte rien de spécifique ici.
   t-SNE : les gènes bruts sont déjà bien séparés ; HYSP et euclidien similaires.
   macOS : t-SNE + torch plantait (exit 139, OpenMP) → le script force 1 thread.
+- 2026-12-07 — **Tentatives d'amélioration (phase 6)**, une seule modification par
+  rapport à `hysp`, 200 epochs ; tableaux `results/tcga_improvements_2026-12-07.md`,
+  `results/tcga-subtype_improvements_2026-12-07.md`, `results/tcga_uncertainty_2026-12-07.md`.
+  Choix prévu sur la **validation** ; tous les chiffres de test sont rapportés.
+
+  | Variante (1 % d'étiquettes, 3 graines) | cancer_type val / test | subtype val / test |
+  |---|---|---|
+  | hysp, encodeur gelé (sonde linéaire) | 82,72 / 82,23 | 47,20 / 47,33 |
+  | hysp, fine-tuning (phase 5) | 83,08 / 82,66 | 47,44 / 47,19 |
+  | augmentations douces (0,1 / 0,1 / 0,05) | 81,30 / 82,28 | 46,40 / 45,45 |
+  | sans SCARF | 81,81 / 83,06 | 47,39 / 47,01 |
+  | SCARF seul à 0,6 | 83,97 / 83,81 | 48,28 / 48,98 |
+  | `hyper_scale` 0,1 | 82,63 / 82,91 | 47,65 / 46,17 |
+  | euclidien (phase 5) | 83,60 / 83,23 | 48,72 / 48,57 |
+  | rég. log. / MLP de zéro (test) | 86,40 / 84,81 | 55,61 / 52,45 |
+
+  (fine-tuning sauf mention ; écart-type entre graines ≈ 2 points en cancer_type, ≈ 4–5
+  en subtype). Conclusions : (1) geler l'encodeur ne change rien → ce n'est pas le
+  fine-tuning sur 69 échantillons qui abîme les représentations, ce sont les
+  représentations elles-mêmes ; (2) l'hypothèse « SCARF nuit » est réfutée (sans SCARF ou
+  plus doux : pas mieux ; SCARF plus fort : un peu mieux, mais dans le bruit) ;
+  (3) avec `hyper_scale` 0,1 les points sont plus loin du centre (rayon moyen 0,60 contre
+  0,41) sans aucun gain → l'hypothèse « trop près du centre, donc ≈ euclidien » n'explique
+  pas l'absence de gain ; (4) aucune variante n'est meilleure sur la validation de façon
+  cohérente sur les deux tâches, et toutes restent sous les baselines supervisées.
+  Le rayon reste peu informatif (AUROC 0,43–0,57 contre 0,82–0,93 pour le softmax).
+  Config de référence inchangée (`hyper_scale` 0,05, augmentations 0,2 / 0,2 / 0,1).
+  Pratique : un capot fermé a mis le Mac en veille (« Thermal Emergency Sleep ») pendant
+  4 pré-entraînements → garder le capot ouvert et sur secteur pour les longs calculs.
+- 2026-12-10 — **Analyses pour le rapport (sans réentraînement)**, à partir des checkpoints
+  existants : `tools/audit_saturation.py` → `results/tcga_saturation_audit_2026-12-10.{json,csv}`
+  (normes, paires écrêtées, gradients radial / tangentiel) ; `tools/analyze_report_cd.py` →
+  `results/tcga_report_analyses_2026-12-10.{json,md}` (différences appariées à 1 %, détection
+  d'erreurs par le rayon, hiérarchie, k-NN, silhouette, corrélation gradient / rayon) ;
+  `tools/make_report_figures.py` → `results/figures/report/fig_*.png` (figures du rapport).
+  Constat clé : le gradient nul sans correction vient de l'écrêtage de l'argument de `artanh`
+  (1 − 1e-7) dans geoopt, pas seulement de la projection (1 − 1e-5).
 

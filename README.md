@@ -60,14 +60,20 @@ propre compte).
 | `experiments/new/` | journal de l'adaptation au jeu de données cancer |
 | `results/` | tableaux de résultats et petites figures |
 | `docs/` | notes sur l'article, usage de l'IA |
+| `demo/` | démo de soutenance (NTU-60, autonome) ; démo TCGA : `tools/demo_tcga.py` |
 
 ## Résultats
 
 | Expérience | Article | Nous |
 |---|---|---|
-| NTU-60 xview, linéaire, joint | 82.6 | 65.8 (100 epochs, 16-mixed, 1 V100 ; voir experiments/repro) |
+| NTU-60 xview, linéaire, joint | 82.6 | 65.8 (100 epochs, 16-mixed, 1 V100, batch 256) ; 68.56 avec batch 32 (annexe C) — voir experiments/repro |
 | NTU-60 xsub, linéaire, joint | 78.2 | – |
-| Cancer | – | – |
+| TCGA, type de cancer, linéaire (100 % des étiquettes) | – | HYSP 95.86 (euclidien 95.63, régression logistique 98.19) — voir results/tcga_main_2026-12-05.md |
+
+## Démo (soutenance)
+
+- Partie 1, NTU-60 : dossier autonome `demo/` (notebook + checkpoint + 500 séquences), voir `demo/README.md`.
+- Partie 2, TCGA : `python tools/demo_tcga.py` (évaluation seule d'un checkpoint sauvegardé ; nécessite `data/cancer/` et le checkpoint, non versionnés).
 
 ## Usage de l'IA
 
